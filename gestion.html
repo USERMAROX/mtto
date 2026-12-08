@@ -71,13 +71,13 @@ td{padding:9px 12px;border-bottom:1px solid #ECEEF1;vertical-align:middle}tr.cli
 <nav class="tabs hidden" id="tabs" role="tablist">
   <button role="tab" data-t="asig" type="button">Asignación</button><button role="tab" data-t="eq" type="button">Equipos y áreas</button>
   <button role="tab" data-t="plan" type="button">Planes de mantenimiento</button><button role="tab" data-t="crit" type="button">Criticidad</button>
-  <button role="tab" data-t="tec" type="button">Avance de técnicos</button><button role="tab" data-t="ind" type="button">Indicadores</button>
+  <button role="tab" data-t="tec" type="button">Avance de técnicos</button><button role="tab" data-t="ind" type="button">Indicadores</button><button role="tab" data-t="comp" type="button">Compras</button>
 </nav>
 <main id="app" aria-live="polite"></main>
 <div id="toast" class="toast hidden" role="status"></div>
 
 <script>
-const VERSION_PAGINA = 'v1.00004';   // consecutivo de entrega (página de gestión)
+const VERSION_PAGINA = 'v1.00005';   // consecutivo de entrega (página de gestión)
 const API_URL = 'https://script.google.com/macros/s/AKfycbyHE0Y-nP19PfPFndNkxlsy8lmdYzcicBL4AcV4sVCK4BkGTwHbHizoDLlCwUZM7qVG/exec';
 const CLIENT_ID = '22939874565-e53j3p3oar2l9tqtcbhtn8o6lecbsmq9.apps.googleusercontent.com';
 const app = document.getElementById('app');
@@ -130,19 +130,23 @@ async function iniciar() {
   cargando('Verificando acceso…');
   try {
     const ses = await api('sesion'); G.tec = ses.tecnico; G.versiones = ses.versiones || {};
-    document.getElementById('vers').textContent = 'Página ' + VERSION_PAGINA + ' · Servidor: Backend ' + (G.versiones.backend || 'sin versión') + ' · Gestión ' + (G.versiones.gestion || 'sin versión') + ' · Código ' + (G.versiones.codigo || 'sin versión');
-    if (!(G.tec.permisos.gestionar || G.tec.permisos.anular)) return vistaLogin('Tu rol (' + G.tec.rol + ') no tiene acceso a la gestión.');
+    document.getElementById('vers').textContent = 'Página ' + VERSION_PAGINA + ' · Servidor: Backend ' + (G.versiones.backend || 'sin versión') + ' · Gestión ' + (G.versiones.gestion || 'sin versión') + ' · Código ' + (G.versiones.codigo || 'sin versión') + ' · Compras ' + (G.versiones.compras || 'sin versión');
+    if (['GERENCIA', 'SUBGERENCIA'].indexOf(G.tec.rol) >= 0) { location.href = './aprobaciones.html'; return; }
+    const soloCompras = G.tec.rol === 'COMPRAS' && !(G.tec.permisos.gestionar || G.tec.permisos.anular);
+    if (!(G.tec.permisos.gestionar || G.tec.permisos.anular || soloCompras)) return vistaLogin('Tu rol (' + G.tec.rol + ') no tiene acceso a la gestión.');
     document.getElementById('usr').textContent = G.tec.nombre + ' · ' + G.tec.rol;
     document.getElementById('tabs').classList.remove('hidden');
+    if (soloCompras) document.querySelectorAll('#tabs button').forEach(b => { if (b.dataset.t !== 'comp') b.classList.add('hidden'); });
     document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => irTab(b.dataset.t));
-    await recargar(); irTab('asig');
+    if (soloCompras) return irTab('comp');
+    await recargar(); irTab(/[?&]tab=comp/.test(location.search) ? 'comp' : 'asig');
   } catch (e) { if (!e.manejado) app.innerHTML = `<div class="note n-r">${esc(e.message)}</div>`; }
 }
 async function recargar() { G.res = await api('g_resumen'); }
 function irTab(t) {
   G.tab = t; G.ficha = null;
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.t === t));
-  ({ asig: vAsig, eq: vEquipos, plan: vPlanes, crit: vCrit, tec: vTec, ind: vInd })[t]();
+  ({ asig: vAsig, eq: vEquipos, plan: vPlanes, crit: vCrit, tec: vTec, ind: vInd, comp: vCompras })[t]();
 }
 const puede = () => G.res && G.res.puedeGestionar;
 
@@ -613,6 +617,130 @@ ${sec.hist ? titulo('Historial de actividades ejecutadas') + `<div class="kpis">
 /* ---------- E. Indicadores ---------- */
 const IND = { desde: '', hasta: '', alcance: 'EQUIPOS', data: null };
 function barH(v, max, color) { return `<div class="bar" style="height:10px"><i style="width:${max ? Math.round(100 * v / max) : 0}%;${color ? 'background:' + color : ''}"></i></div>`; }
+/* ---------- Indicadores de primer (N1) y segundo nivel (N2) ---------- */
+// [id, padre, nombre, serie (plantilla), unidad, meta, sentido ('max' más es mejor · 'min' menos es mejor · '' informativo), total en la plantilla, cálculo del periodo]
+const IND_DEF = [
+  ['N1.1', '', 'Cumplimiento del plan preventivo', 'cumpl', '%', 0.9, 'max', 'Promedio', (D, x) => x.fr(x.T.AT + x.T.EX, x.T.prog)],
+  ['N2.1', 'N1.1', 'Actividades preventivas no ejecutadas frente a las programadas', 'nePct', '%', 0.1, 'min', 'Promedio', (D, x) => x.fr(x.T.NE, x.T.prog)],
+  ['N2.2', 'N1.1', 'Oportunidad (ejecutadas dentro de su quincena)', 'oport', '%', 0.85, 'max', 'Promedio', (D, x) => x.fr(x.T.AT, x.T.prog)],
+  ['N2.3', 'N1.1', 'Cumplimiento en equipos críticos C1/C2', 'crit', '%', 0.95, 'max', 'Promedio', (D, x) => x.fr(x.cr.h, x.cr.p)],
+  ['N2.4', 'N1.1', 'Técnicos asignados que alcanzan la meta de cumplimiento', '', '%', null, 'max', '', (D, x) => x.tecMeta],
+  ['N2.5', 'N1.1', 'Remanente de tareas por subsanar (al cierre)', 'remanente', 'n', 20, 'min', 'Promedio', D => D.backlog],
+  ['N2.6', 'N1.1', 'No ejecutadas justificadas por los técnicos (JU)', 'ju', 'n', null, 'min', 'Suma', (D, x) => x.T.JU],
+  ['N1.2', '', 'Correctivos frente a preventivos registrados', 'corrPrev', '%', 0.05, 'min', 'Promedio', (D, x) => x.fr(x.F.correctivos, x.F.preventivos)],
+  ['N2.7', 'N1.2', 'Correctivos en equipos frente a preventivos programados', 'corrEProg', '%', 0.1, 'min', 'Promedio', (D, x) => x.fr(x.F.correctivosEquipos, x.T.prog)],
+  ['N2.8', 'N1.2', 'Concentración de fallas en los 10 equipos con más correctivos', 'top10', '%', null, 'min', 'Promedio', (D, x) => x.fr((x.F.paretoEquipos || []).slice(0, 10).reduce((a, p) => a + p.n, 0), x.F.correctivosEquipos)],
+  ['N2.9', 'N1.2', 'Intervenciones correctivas en áreas', 'corrA', 'n', null, 'min', 'Suma', (D, x) => x.F.correctivosAreas],
+  ['N2.10', 'N1.2', 'Fallas repetidas en equipos (≤ 30 días de la anterior)', 'rein', 'n', null, 'min', 'Suma', (D, x) => x.suma('rein')],
+  ['N1.3', '', 'Intervalo medio entre fallas MTBF (calendario)', 'mtbf', 'd', 15, 'max', 'Promedio', D => D.mtbf.global],
+  ['N2.11', 'N1.3', 'Tiempo medio de reparación MTTR', 'mttr', 'min', 90, 'min', 'Promedio', (D, x) => x.F.mttr],
+  ['N2.12', 'N1.3', 'Equipos que quedaron no operativos (al cierre)', 'noOper', 'n', null, 'min', 'Promedio', (D, x) => x.F.noOperativos.length],
+  ['N1.4', '', 'Uso de la capacidad técnica (horas registradas ÷ horas disponibles)', 'capacidad', '%', 0.5, 'max', 'Promedio', (D, x) => x.capacidad],
+  ['N2.13', 'N1.4', 'Horas preventivas sobre el total de horas', 'pcHr', '%', 0.8, 'max', 'Promedio', (D, x) => x.fr(x.F.horasPrev, x.F.horasPrev + x.F.horasCorr)],
+  ['N2.14', 'N1.4', 'Horas-hombre registradas por mes', 'horas', 'h', 910, 'max', 'Suma', (D, x) => x.prom('horas')],
+  ['N2.15', 'N1.4', 'Técnicos con equipos asignados', 'tecAsig', 'n', null, '', 'Promedio', (D, x) => x.ultimo('tecAsig')],
+  ['N2.16', 'N1.4', 'Servicios ejecutados por contratistas', 'contr', 'n', null, 'min', 'Suma', D => D.contratistas.servicios],
+  ['N1.5', '', 'Ejecución del presupuesto de mantenimiento (compras autorizadas)', 'presupuesto', '%', 1, 'min', 'Promedio', (D, x) => x.presup],
+  ['N2.17', 'N1.5', 'Valor autorizado en compras', 'valorAut', '$', null, '', 'Suma', D => D.compras ? D.compras.total : null],
+  ['N2.18', 'N1.5', 'Ciclo de compra: solicitud a recepción', 'ciclo', 'd', null, 'min', 'Promedio', (D, x) => x.prom('ciclo')],
+  ['N2.19', 'N1.5', 'Inventario de repuestos (rotación y faltantes)', '', 'n', null, '', '', () => null]];
+const IND_EXTRA_PLANTILLA = [['registros', 'Registros de mantenimiento analizados', 'Unidades', '', 'Más es mejor', 'Suma'],
+  ['progEval', 'Tareas programadas evaluadas para el cumplimiento', 'Unidades', '', 'Más es mejor', 'Suma']];
+const UNI_TXT = { '%': '%', n: 'Casos', d: 'Días', min: 'Minutos', h: 'Horas', $: '$' };
+const indDef = id => IND_DEF.find(d => d[0] === id);
+function metasInd() {
+  let guard = {}; try { guard = JSON.parse(localStorage.getItem('mtto_metas') || '{}'); } catch (e) {}
+  const o = {}; IND_DEF.forEach(d => o[d[0]] = d[0] in guard ? guard[d[0]] : d[5]); return o;
+}
+function guardarMetas(o) { try { localStorage.setItem('mtto_metas', JSON.stringify(o)); } catch (e) {} }
+function fmtInd(v, u) {
+  if (v == null || v === '' || isNaN(v)) return '—';
+  return u === '%' ? (100 * v).toFixed(1).replace('.', ',') + ' %' : u === 'd' ? fmtN(Math.round(v)) + ' d' : u === 'min' ? fmtN(Math.round(v)) + ' min'
+    : u === 'h' ? fmtN(Math.round(v)) + ' h' : u === '$' ? '$ ' + fmtN(Math.round(v)) : fmtN(Math.round(v));
+}
+/** Estado frente a la meta: 'ok' · 'alerta' · 'mal' · 'info' (sin meta) · 'sd' (sin dato) */
+function estadoInd(v, meta, sentido) {
+  if (v == null || isNaN(v)) return 'sd';
+  if (meta == null || meta === '' || !sentido) return 'info';
+  if (sentido === 'max') return v >= meta ? 'ok' : v >= meta * 0.9 ? 'alerta' : 'mal';
+  return v <= meta ? 'ok' : v <= meta * 1.3 + (meta === 0 ? 1 : 0) ? 'alerta' : 'mal';
+}
+const COL_EST = { ok: '#1B5E34', alerta: '#C77700', mal: '#8E1F1F', info: '#3D4450', sd: '#8A929C' };
+const CHIP_EST = { ok: 'c-at', alerta: 'c-ex', mal: 'c-ne', info: 'c-gr', sd: 'c-gr' };
+const TXT_EST = { ok: 'En meta', alerta: 'Cerca', mal: 'Fuera de meta', info: 'Seguimiento', sd: 'Sin dato' };
+/** Calcula todos los indicadores del periodo y su serie mensual a partir de la respuesta de g_indicadores. */
+function valoresInd(D, metas) {
+  const C = D.cumplimiento, F = D.fallas, P = D.plantilla || { meses: [], filas: {} };
+  const fr = (a, b) => b ? a / b : null;
+  const serie = k => (P.filas[k] || []);
+  const cr = ['C1', 'C2'].reduce((a, k) => { const x = C.porClase[k] || {}; a.p += x.prog || 0; a.h += (x.AT || 0) + (x.EX || 0); return a; }, { p: 0, h: 0 });
+  const tecs = Object.keys(C.porTecnico).filter(k => k !== 'SIN ASIGNAR' && C.porTecnico[k].prog);
+  const mCum = metas['N1.1'] == null ? 0.9 : metas['N1.1'];
+  const tecMeta = tecs.length ? tecs.filter(k => (C.porTecnico[k].AT + C.porTecnico[k].EX) / C.porTecnico[k].prog >= mCum).length / tecs.length : null;
+  const horas = serie('horas'), cap = serie('capacidad');
+  let hS = 0, dS = 0; horas.forEach((h, i) => { if (h != null && cap[i]) { hS += h; dS += h / cap[i]; } });
+  const nMeses = P.meses.length || 1, pres = D.compras && D.compras.presupuestoMensual ? D.compras.total / (D.compras.presupuestoMensual * nMeses) : null;
+  const x = { T: C.total, F, fr, cr, tecMeta, capacidad: dS ? hS / dS : null, presup: pres,
+    suma: k => serie(k).reduce((a, v) => a + (+v || 0), 0),
+    prom: k => { const v = serie(k).filter(v => v != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; },
+    ultimo: k => { const v = serie(k).filter(v => v != null); return v.length ? v[v.length - 1] : null; } };
+  const out = {};
+  IND_DEF.forEach(d => { let v = null; try { v = d[8](D, x); } catch (e) {}
+    const s = d[3] && P.filas[d[3]] ? P.filas[d[3]] : null;
+    out[d[0]] = { id: d[0], padre: d[1], nombre: d[2], u: d[4], meta: metas[d[0]], sentido: d[6], v, serie: s, meses: P.meses,
+      estado: estadoInd(v, metas[d[0]], d[6]), estMes: s ? s.map(m => estadoInd(m, metas[d[0]], d[6])) : [] }; });
+  return out;
+}
+/** Minigráfico de tendencia (últimos 6 meses) con la meta punteada */
+function sparkInd(I, ancho) {
+  if (!I.serie) return '<span class="muted" style="font-size:11px">sin serie mensual</span>';
+  const W = ancho || 150, H = 38, s = I.serie.slice(-6), m = I.meses.slice(-6), vals = s.filter(v => v != null);
+  if (!vals.length) return '<span class="muted" style="font-size:11px">sin datos</span>';
+  const lim = vals.concat(I.meta != null && I.meta !== '' ? [+I.meta] : []), mx = Math.max(...lim), mn = Math.min(0, ...lim), rg = mx - mn || 1;
+  const xs = i => 6 + i * ((W - 12) / Math.max(1, s.length - 1)), ys = v => H - 6 - (v - mn) / rg * (H - 12);
+  const pts = s.map((v, i) => v == null ? null : xs(i).toFixed(1) + ',' + ys(v).toFixed(1)).filter(Boolean).join(' ');
+  const etq = k => { const p = String(k).split('-'); return MESN[+p[1] - 1] + ' ' + String(p[0]).slice(2); };
+  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Tendencia de ${esc(I.id)}">
+    ${I.meta != null && I.meta !== '' ? `<line x1="2" x2="${W - 2}" y1="${ys(+I.meta).toFixed(1)}" y2="${ys(+I.meta).toFixed(1)}" stroke="#1B5E34" stroke-dasharray="3 3" stroke-width="1"/>` : ''}
+    <polyline points="${pts}" fill="none" stroke="#1D4E89" stroke-width="2"/>
+    ${s.map((v, i) => v == null ? '' : `<circle cx="${xs(i).toFixed(1)}" cy="${ys(v).toFixed(1)}" r="3" fill="${COL_EST[estadoInd(v, I.meta, I.sentido)]}"><title>${etq(m[i])}: ${fmtInd(v, I.u)}</title></circle>`).join('')}</svg>`;
+}
+function textoMeta(I) { return I.meta == null || I.meta === '' ? 'sin meta (seguimiento)' : (I.sentido === 'min' ? 'máx. ' : 'mín. ') + fmtInd(I.meta, I.u) + (I.id === 'N2.14' ? '/mes' : ''); }
+/** Tablero N1 con despliegue de N2, para la pantalla de indicadores */
+function tableroInd(V) {
+  const n1 = IND_DEF.filter(d => !d[1]).map(d => V[d[0]]);
+  return `<div class="card pad col" style="gap:12px"><div class="row" style="justify-content:space-between;flex-wrap:wrap">
+      <b style="font-size:18px">Tablero de indicadores</b>
+      <span class="muted">Primer nivel: resultado del área · toca una tarjeta para ver sus indicadores de segundo nivel · <button class="btn g s" type="button" id="imetas">Editar metas</button></span></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">${n1.map(I => `
+      <button type="button" class="kpi n1" data-n1="${I.id}" aria-expanded="${IND.abierto === I.id}" style="text-align:left;cursor:pointer;border-width:${IND.abierto === I.id ? 2 : 1}px;border-color:${IND.abierto === I.id ? 'var(--primary)' : 'var(--line)'}">
+        <span><b class="code" style="font-size:12px;color:var(--primary)">${I.id}</b> · ${esc(I.nombre)}</span>
+        <b style="color:${COL_EST[I.estado]}">${fmtInd(I.v, I.u)}</b>
+        <span class="row" style="justify-content:space-between;gap:6px"><span class="chip ${CHIP_EST[I.estado]}">${TXT_EST[I.estado]}</span><span class="muted" style="font-size:11px">${textoMeta(I)}</span></span>
+        ${sparkInd(I, 180)}</button>`).join('')}</div>
+    ${IND.abierto ? (() => { const hijos = IND_DEF.filter(d => d[1] === IND.abierto).map(d => V[d[0]]);
+      return `<div class="card scroll"><table><thead><tr><th>Segundo nivel de ${IND.abierto}</th><th>Periodo</th><th>Meta</th><th>Estado</th><th>Últimos 6 meses</th></tr></thead><tbody>
+        ${hijos.map(I => `<tr><td><b class="code" style="color:var(--primary)">${I.id}</b> ${esc(I.nombre)}</td><td><b style="color:${COL_EST[I.estado]}">${fmtInd(I.v, I.u)}</b></td>
+          <td class="muted">${textoMeta(I)}</td><td><span class="chip ${CHIP_EST[I.estado]}">${TXT_EST[I.estado]}</span></td><td>${I.id === 'N2.19' ? '<span class="muted">Llega con el módulo de inventario</span>' : sparkInd(I, 170)}</td></tr>`).join('')}</tbody></table></div>`; })() : ''}
+    ${!V['N1.5'].serie ? '<span class="muted">N1.5 se calcula cuando el módulo de compras esté configurado (CONFIG › ID_LIBRO_COMPRAS) y se defina CONFIG › PRESUPUESTO_MENSUAL.</span>' : ''}</div>`;
+}
+function modalMetas(alGuardar) {
+  const M = metasInd(), m = document.createElement('div'); m.className = 'modal';
+  const conMeta = IND_DEF.filter(d => d[0] !== 'N2.19');
+  m.innerHTML = `<div role="dialog" aria-modal="true" aria-label="Metas de indicadores"><b style="font-size:19px">Metas de los indicadores</b>
+    <span class="muted">Porcentajes en %. Vacío = indicador de seguimiento, sin semáforo. Se guardan en este navegador y se usan en el tablero, el informe y la plantilla.</span>
+    <div class="scroll" style="max-height:55vh"><table><tbody>${conMeta.map(d => `<tr><td style="${d[1] ? 'padding-left:26px' : 'font-weight:700'}"><span class="code">${d[0]}</span> ${esc(d[2])}</td>
+      <td class="muted">${d[6] === 'min' ? 'máx.' : d[6] === 'max' ? 'mín.' : ''}</td>
+      <td style="width:130px"><input class="in" type="number" step="any" data-meta="${d[0]}" value="${M[d[0]] == null || M[d[0]] === '' ? '' : d[4] === '%' ? +(M[d[0]] * 100).toFixed(2) : M[d[0]]}" aria-label="Meta ${d[0]}"></td><td class="muted">${d[4] === '%' ? '%' : UNI_TXT[d[4]]}</td></tr>`).join('')}</tbody></table></div>
+    <div class="row" style="justify-content:space-between;gap:8px"><button class="btn g" type="button" id="mres">Restaurar valores acordados</button>
+      <span class="row" style="gap:8px"><button class="btn g" type="button" id="mcan">Cancelar</button><button class="btn" type="button" id="mok">Guardar</button></span></div></div>`;
+  document.body.appendChild(m);
+  m.querySelector('#mcan').onclick = () => m.remove();
+  m.querySelector('#mres').onclick = () => { try { localStorage.removeItem('mtto_metas'); } catch (e) {} m.remove(); alGuardar && alGuardar(); };
+  m.querySelector('#mok').onclick = () => { const o = {};
+    m.querySelectorAll('[data-meta]').forEach(i => { const d = indDef(i.dataset.meta), v = i.value.trim(); o[d[0]] = v === '' ? null : d[4] === '%' ? +v / 100 : +v; });
+    guardarMetas(o); m.remove(); alGuardar && alGuardar(); };
+}
 async function vInd() {
   if (!IND.hasta) { const h = new Date(); IND.hasta = h.toISOString().slice(0, 10); IND.desde = new Date(h.getFullYear(), h.getMonth() - 2, 1).toISOString().slice(0, 10); }
   app.innerHTML = `<div class="col"><div class="row" style="flex-wrap:wrap"><div><label class="f" for="idd">Desde</label><input class="in" type="date" id="idd" value="${IND.desde}"></div>
@@ -646,7 +774,7 @@ async function calcInd() {
   const box = document.getElementById('ires');
   if (!IND.data) { box.innerHTML = '<div class="spin" aria-hidden="true"></div><p class="muted" style="text-align:center">Calculando indicadores…</p>';
     try { IND.data = await api('g_indicadores', { desde: IND.desde, hasta: IND.hasta, alcance: IND.alcance }); } catch (e) { box.innerHTML = ''; return fallo(e); } }
-  const D = IND.data, T = D.cumplimiento.total, F = D.fallas;
+  const D = IND.data, T = D.cumplimiento.total, F = D.fallas, V = valoresInd(D, metasInd());
   const pct = (a, b) => b ? Math.round(100 * a / b) : 0;
   const cerradas = T.prog - T.AB;
   const maxQ = Math.max(1, ...D.cumplimiento.porMes.map(q => q.prog));
@@ -656,7 +784,8 @@ async function calcInd() {
   const PE = F.paretoEquipos || F.pareto, maxP = Math.max(1, ...PE.map(p => p.n)), totP = PE.reduce((a, p) => a + p.n, 0);
   let acum = 0;
   const maxT = Math.max(1, ...D.tecnicos.map(t => t.total));
-  box.innerHTML = `<div class="col" style="gap:18px">
+  box.innerHTML = `<div class="col" style="gap:18px">${tableroInd(V)}
+    <b style="font-size:20px;margin-top:8px">Detalle del periodo</b>
     <b style="font-size:18px">A · Cumplimiento del plan <span class="muted">(${esc(D.periodo.desde)} a ${esc(D.periodo.hasta)} · quincenales: 2 por mes; mensuales: 1 por mes, cumplida en cualquiera de sus dos quincenas)</span></b>
     ${T.prog === 0 ? '<div class="note n-o">No hay actividades quincenales o mensuales activas en el periodo elegido.</div>' : ''}
     <div class="kpis"><div class="kpi"><span>Cumplimiento</span><b>${pct(T.AT + T.EX, T.prog)} %</b><span class="muted">(AT + EX) / programadas · ${T.prog} programadas</span></div>
@@ -714,6 +843,174 @@ async function calcInd() {
         <td>${Math.round(t.min / 60)}</td><td>${pct(t.foto, t.total)} %</td>
         <td>${t.avance == null ? '<span class="muted">—</span>' : `<span class="chip ${t.avance >= 90 ? 'c-at' : t.avance >= 75 ? 'c-ex' : 'c-ne'}">${t.avance} %</span> <span class="muted">de ${t.asignadas}</span>`}</td></tr>`).join('')}</tbody></table></div>
     <span class="muted">Cumplimiento por técnico según la asignación actual de cada equipo. Una tarea cuenta como hecha si su código (N.° + equipo + quincena + año) existe en REGISTROS o en la Hoja 1 anterior.</span></div>`;
+  box.querySelectorAll('[data-n1]').forEach(b => b.onclick = () => { IND.abierto = IND.abierto === b.dataset.n1 ? '' : b.dataset.n1; calcInd(); });
+  document.getElementById('imetas').onclick = e => { e.stopPropagation(); modalMetas(calcInd); };
+}
+
+/* ---------- Compras (solicitudes, ofertas y formalización) ---------- */
+const CP = { data: null, filtro: 'pend', q: '' };
+const $$ = n => '$ ' + fmtN(Math.round(+String(n || 0).replace(/[^0-9.-]/g, '') || 0));
+const fFecha = v => { if (!v) return ''; const d = new Date(String(v).length === 10 ? v + 'T12:00' : v); return isNaN(d) ? String(v) : d.toLocaleDateString('es-CO') + (String(v).length > 10 ? ' ' + d.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) : ''); };
+function gruposCompra(filas) {
+  const g = {};
+  filas.forEach(f => (g[f.grupoId || f.id] = g[f.grupoId || f.id] || []).push(f));
+  return Object.keys(g).map(k => { const of = g[k].sort((a, b) => (b.recomendado - a.recomendado) || (+a.valor - +b.valor)), aut = of.find(o => o.vobo), base = aut || of.find(o => o.recomendado) || of[0];
+    const estado = aut ? (aut.cerrada ? 'cerrada' : 'formalizar') : of.every(o => o.rechazado) ? 'rechazada' : 'pend';
+    return { id: k, of, aut, base, estado, fecha: base.fecha }; }).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+}
+function pasoSiguiente(o) {
+  if (!o.vobo) return o.rechazado ? 'Rechazada' : 'Esperando VoBo de gerencia';
+  if (o.cerrada) return 'Cerrada';
+  const f = []; if (!o.oc) f.push('orden de compra'); if (!o.soportePago) f.push('pago'); if (!o.fechaRecepcion) f.push('recepción');
+  return 'Falta: ' + f.join(', ');
+}
+async function vCompras(recargar) {
+  if (!CP.data || recargar) { cargando('Cargando compras…'); try { CP.data = await api('c_listar'); } catch (e) { app.innerHTML = `<div class="note n-r">${esc(e.message)}</div>`; return; } }
+  const D = CP.data, G2 = gruposCompra(D.filas), q = CP.q.toLowerCase();
+  const cuenta = k => G2.filter(g => k === 'todas' || g.estado === k).length;
+  const vis = G2.filter(g => (CP.filtro === 'todas' || g.estado === CP.filtro) &&
+    (!q || g.of.some(o => [o.proyecto, o.proveedor, o.concepto, o.quienSolicita, o.categoria, o.numeroOC].join(' ').toLowerCase().includes(q))));
+  const CH = { pend: ['c-ex', 'Por autorizar'], formalizar: ['c-bl', 'Autorizada · por cerrar'], cerrada: ['c-at', 'Cerrada'], rechazada: ['c-ne', 'Rechazada'] };
+  app.innerHTML = `<div class="col">
+    <div class="row" style="flex-wrap:wrap;justify-content:space-between"><div class="pills" role="group" aria-label="Filtro">${[['pend', 'Por autorizar'], ['formalizar', 'Por cerrar'], ['cerrada', 'Cerradas'], ['rechazada', 'Rechazadas'], ['todas', 'Todas']]
+      .map(([k, t]) => `<button type="button" data-f="${k}" aria-pressed="${CP.filtro === k}">${t} · ${cuenta(k)}</button>`).join('')}</div>
+      <div class="row"><input class="in" id="cq" placeholder="Buscar proyecto, proveedor, OC…" value="${esc(CP.q)}" style="width:280px" aria-label="Buscar">
+        ${D.puedeCargar ? '<button class="btn" type="button" id="cnueva">+ Nueva solicitud</button>' : ''}</div></div>
+    ${vis.map(g => `<div class="card"><div class="pad row" style="justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid var(--line)">
+        <div class="col" style="gap:2px"><b style="font-size:16px">${esc(g.base.proyecto)}</b>
+          <span class="muted">${esc(g.base.categoria || 'Sin categoría')} · solicita ${esc(g.base.quienSolicita || '—')} · ${esc(fFecha(g.base.fecha))}${g.base.concepto ? ' · ' + esc(g.base.concepto) : ''}</span></div>
+        <div class="row"><span class="chip ${CH[g.estado][0]}">${CH[g.estado][1]}</span>
+          ${D.puedeCargar && !g.aut ? `<button class="btn g s" type="button" data-add="${esc(g.id)}">+ Oferta</button>` : ''}</div></div>
+      ${g.base.justificacion ? `<div class="pad muted" style="padding-bottom:0">Justificación: ${esc(g.base.justificacion)}</div>` : ''}
+      <div class="scroll"><table><thead><tr><th>Proveedor</th><th>Valor</th><th>Cotización</th><th>Decisión de gerencia</th><th>Siguiente paso</th><th></th></tr></thead><tbody>
+        ${g.of.map(o => `<tr><td>${o.recomendado ? '<span title="Oferta preferida por planta">★</span> ' : ''}<b>${esc(o.proveedor)}</b>${o.lineas && o.lineas.length ? `<div class="muted" style="font-size:12px">${o.lineas.length} línea(s) de detalle</div>` : ''}</td>
+          <td class="code">${$$(o.valor)}</td><td>${o.cotizacion ? `<a href="${esc(o.cotizacion)}" target="_blank" rel="noopener">Ver</a>` : '<span class="muted">—</span>'}</td>
+          <td>${o.vobo ? `<span class="chip c-at">VoBo</span> <span class="muted" style="font-size:12px">${esc(fFecha(o.voboFecha))}${o.decidioNombre ? ' · ' + esc(o.decidioNombre) : ''}</span>` : o.rechazado ? '<span class="chip c-ne">Rechazada</span>' : '<span class="muted">Pendiente</span>'}
+            ${o.comentarioGerencia ? `<div style="font-size:12px;margin-top:3px">💬 ${esc(o.comentarioGerencia)}</div>` : ''}</td>
+          <td style="font-size:13px">${esc(pasoSiguiente(o))}${o.vobo ? `<div class="muted" style="font-size:12px">${[o.numeroOC || o.oc ? 'OC ' + (o.numeroOC || '✓') : '', o.fechaPago ? 'Pago ' + fFecha(o.fechaPago) : '', o.fechaRecepcion ? 'Recibido ' + fFecha(o.fechaRecepcion) : ''].filter(Boolean).join(' · ')}</div>` : ''}</td>
+          <td style="white-space:nowrap">${D.puedeCargar ? (o.vobo ? `<button class="btn s" type="button" data-form="${esc(o.id)}">${o.cerrada ? 'Ver / editar' : 'Formalizar'}</button>`
+            : `${!o.recomendado && !o.rechazado ? `<button class="btn g s" type="button" data-pref="${esc(o.id)}">Preferida</button>` : ''} <button class="btn g s" type="button" data-del="${esc(o.id)}" aria-label="Eliminar oferta de ${esc(o.proveedor)}">Eliminar</button>`) : ''}</td></tr>`).join('')}</tbody></table></div>
+      ${g.of.some(o => o.historialVobo) ? `<details class="pad"><summary class="muted" style="cursor:pointer">Historial de decisiones</summary><pre style="font-family:var(--sans);font-size:12px;white-space:pre-wrap;margin:6px 0 0">${esc(g.of.map(o => o.historialVobo ? o.proveedor + ':\n' + o.historialVobo : '').filter(Boolean).join('\n'))}</pre></details>` : ''}</div>`).join('')
+      || '<div class="note n-g">No hay solicitudes en este filtro.</div>'}
+    <span class="muted">Las decisiones (VoBo, rechazo, comentarios) las toma gerencia o subgerencia en aprobaciones.html. Una compra se cierra sola cuando tiene VoBo, orden de compra, soporte de pago y recepción.</span></div>`;
+  app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { CP.filtro = b.dataset.f; vCompras(); });
+  const cq = document.getElementById('cq'); cq.oninput = () => { CP.q = cq.value; clearTimeout(cq.t); cq.t = setTimeout(() => { vCompras(); const n = document.getElementById('cq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 300); };
+  const nb = document.getElementById('cnueva'); if (nb) nb.onclick = () => modalSolicitud();
+  app.querySelectorAll('[data-add]').forEach(b => b.onclick = () => modalSolicitud(G2.find(g => g.id === b.dataset.add)));
+  app.querySelectorAll('[data-form]').forEach(b => b.onclick = () => modalFormalizar(D.filas.find(o => o.id === b.dataset.form)));
+  app.querySelectorAll('[data-pref]').forEach(b => b.onclick = async () => { try { await api('c_editar', { id: b.dataset.pref, cambios: { recomendado: true } }); toast('Oferta marcada como preferida'); vCompras(true); } catch (e) { fallo(e); } });
+  app.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('¿Eliminar esta oferta? No se puede deshacer.')) return;
+    try { await api('c_eliminar', { id: b.dataset.del }); toast('Oferta eliminada'); vCompras(true); } catch (e) { fallo(e); } });
+}
+async function cargarLib(src, global) { if (window[global]) return; await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = () => no(new Error('No se pudo cargar ' + src)); document.head.appendChild(sc); }); }
+/** Lee la «Plantilla de detalle de oferta» (hoja Oferta: encabezado B4:B9, líneas desde la fila 12) */
+async function leerExcelOferta(file) {
+  await cargarLib('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js', 'XLSX');
+  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' }), sh = wb.Sheets['Oferta'];
+  if (!sh) throw new Error('El Excel no tiene la hoja «Oferta» de la plantilla de detalle');
+  const v = ref => { const c = sh[ref]; return c ? c.v : ''; }, num = x => typeof x === 'number' ? x : +String(x || '').replace(/[^0-9,.-]/g, '').replace(/\./g, '').replace(',', '.') || 0;
+  const lineas = [];
+  for (let r = 12; r <= 161; r++) {
+    const desc = String(v('C' + r) || '').trim(); if (!desc) continue;
+    const cant = num(v('F' + r)), vu = num(v('G' + r)); let iva = num(v('H' + r)); if (iva > 1) iva = iva / 100;
+    const sub = cant * vu;
+    lineas.push({ n: lineas.length + 1, codigo: String(v('B' + r) || '').trim(), desc, marca: String(v('D' + r) || '').trim(), unidad: String(v('E' + r) || '').trim(),
+      cant, vu, iva, subtotal: Math.round(sub), valorIva: Math.round(sub * iva), total: Math.round(sub * (1 + iva)), bodega: String(v('L' + r) || '').trim(),
+      destino: String(v('M' + r) || '').trim(), obs: String(v('N' + r) || '').trim() });
+  }
+  if (!lineas.length) throw new Error('El Excel no tiene líneas diligenciadas (columna C desde la fila 12)');
+  return { proveedor: String(v('B4') || '').trim(), nit: String(v('B5') || '').trim(), cotizacion: String(v('B6') || '').trim(), lineas,
+           total: lineas.reduce((a, l) => a + l.total, 0), subtotal: lineas.reduce((a, l) => a + l.subtotal, 0) };
+}
+function modalSolicitud(grupo) {
+  const b0 = grupo ? grupo.base : null, cats = CP.data.categorias;
+  const m = document.createElement('div'); m.className = 'modal';
+  m.innerHTML = `<div role="dialog" aria-modal="true" aria-label="Solicitud de compra" style="width:min(980px,100%)"><b style="font-size:19px">${grupo ? 'Agregar oferta a «' + esc(b0.proyecto) + '»' : 'Nueva solicitud de compra'}</b>
+    ${grupo ? '' : `<div class="grid3"><div style="grid-column:span 2"><label class="f" for="sp">Proyecto o necesidad *</label><input class="in" id="sp"></div>
+      <div><label class="f" for="sc">Categoría *</label><select class="in" id="sc">${cats.map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
+      <div style="grid-column:span 2"><label class="f" for="sco">Concepto (qué se compra)</label><input class="in" id="sco"></div>
+      <div><label class="f" for="sq">Quién solicita</label><input class="in" id="sq" value="${esc(G.tec.nombre)}"></div>
+      <div style="grid-column:span 2"><label class="f" for="sj">Justificación (la lee gerencia)</label><textarea class="in" id="sj" rows="2"></textarea></div>
+      <div><label class="f" for="si">Fecha estimada de instalación</label><input class="in" type="date" id="si"></div></div>`}
+    <div class="row" style="justify-content:space-between"><b>Ofertas</b><button class="btn g s" type="button" id="sadd">+ Otra oferta</button></div>
+    <div id="sofs" class="col" style="gap:10px"></div>
+    <span class="muted">Cotización: PDF o imagen. Detalle (opcional): la «Plantilla de detalle de oferta» en Excel; al cargarla se toman el proveedor, el total con IVA y las líneas para el inventario.</span>
+    <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn g" type="button" id="scan">Cancelar</button><button class="btn" type="button" id="sok">${grupo ? 'Agregar' : 'Enviar a gerencia'}</button></div></div>`;
+  document.body.appendChild(m);
+  const ofs = [];
+  const pintar = () => {
+    m.querySelector('#sofs').innerHTML = ofs.map((o, i) => `<div class="card pad" style="display:grid;grid-template-columns:1.4fr 1fr 1.3fr 1.3fr auto;gap:10px;align-items:end">
+      <div><label class="f" for="op${i}">Proveedor *</label><input class="in" id="op${i}" data-k="proveedor" data-i="${i}" value="${esc(o.proveedor || '')}"></div>
+      <div><label class="f" for="ov${i}">Valor total con IVA *</label><input class="in" id="ov${i}" inputmode="numeric" data-k="valor" data-i="${i}" value="${o.valor ? fmtN(o.valor) : ''}"></div>
+      <div><label class="f" for="of${i}">Cotización (PDF o imagen)</label><input class="in" type="file" id="of${i}" accept=".pdf,image/*" data-file="${i}"><span class="muted" style="font-size:11px">${o.archivo ? esc(o.archivo.name) : ''}</span></div>
+      <div><label class="f" for="ox${i}">Detalle en Excel (opcional)</label><input class="in" type="file" id="ox${i}" accept=".xlsx" data-xls="${i}"><span class="muted" style="font-size:11px">${o.lineas ? o.lineas.length + ' líneas · subtotal ' + $$(o.subtotal) : ''}</span></div>
+      <div class="col" style="gap:4px"><label style="font-size:12px;white-space:nowrap"><input type="radio" name="pref" data-pref="${i}" ${o.recomendado ? 'checked' : ''}> Preferida</label>
+        ${ofs.length > 1 ? `<button class="btn g s" type="button" data-q="${i}" aria-label="Quitar oferta ${i + 1}">Quitar</button>` : ''}</div></div>`).join('');
+    m.querySelectorAll('[data-k]').forEach(inp => inp.oninput = () => { ofs[inp.dataset.i][inp.dataset.k] = inp.dataset.k === 'valor' ? +inp.value.replace(/[^0-9]/g, '') : inp.value; });
+    m.querySelectorAll('[data-file]').forEach(inp => inp.onchange = () => { ofs[inp.dataset.file].archivo = inp.files[0]; });
+    m.querySelectorAll('[data-xls]').forEach(inp => inp.onchange = async () => { const o = ofs[inp.dataset.xls];
+      try { const x = await leerExcelOferta(inp.files[0]); o.lineas = x.lineas; o.subtotal = x.subtotal; if (!o.proveedor && x.proveedor) o.proveedor = x.proveedor; o.valor = x.total; pintar(); toast(x.lineas.length + ' líneas leídas · total ' + $$(x.total)); }
+      catch (e) { inp.value = ''; toast(e.message); } });
+    m.querySelectorAll('[data-pref]').forEach(r => r.onchange = () => ofs.forEach((o, i) => o.recomendado = i === +r.dataset.pref));
+    m.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { ofs.splice(+b.dataset.q, 1); if (!ofs.some(o => o.recomendado) && ofs[0]) ofs[0].recomendado = true; pintar(); });
+  };
+  ofs.push({ recomendado: !grupo }); pintar();
+  m.querySelector('#sadd').onclick = () => { ofs.push({}); pintar(); };
+  m.querySelector('#scan').onclick = () => m.remove();
+  m.querySelector('#sok').onclick = async () => {
+    const val = id => (m.querySelector('#' + id) || {}).value || '';
+    if (!grupo && !val('sp').trim()) return toast('Escribe el proyecto o necesidad');
+    if (ofs.some(o => !String(o.proveedor || '').trim() || !o.valor)) return toast('Cada oferta necesita proveedor y valor');
+    if (ofs.some(o => !o.archivo) && !confirm('Hay ofertas sin archivo de cotización. ¿Continuar?')) return;
+    const b = m.querySelector('#sok'); b.disabled = true;
+    try {
+      for (let i = 0; i < ofs.length; i++) { const o = ofs[i];
+        if (o.archivo && !o.cotizacion) { b.textContent = 'Subiendo cotización ' + (i + 1) + ' de ' + ofs.length + '…';
+          const dataUrl = o.archivo.type.startsWith('image/') ? await comprimir(o.archivo, 1800) : await leerArchivo(o.archivo);
+          o.cotizacion = (await api('c_subir', { tipo: 'cotizacion', dataUrl, nombre: (grupo ? b0.proyecto : val('sp')) + ' - ' + o.proveedor + ' - ' + o.archivo.name })).url; } }
+      b.textContent = 'Guardando…';
+      const solicitud = grupo ? { grupoId: grupo.id, proyecto: b0.proyecto, concepto: b0.concepto, categoria: b0.categoria, quienSolicita: b0.quienSolicita, justificacion: b0.justificacion, fechaInstalacion: b0.fechaInstalacion, fecha: b0.fecha }
+        : { proyecto: val('sp'), concepto: val('sco'), categoria: val('sc'), quienSolicita: val('sq'), justificacion: val('sj'), fechaInstalacion: val('si') };
+      await api('c_guardarSolicitud', { solicitud, ofertas: ofs.map(o => ({ proveedor: o.proveedor, valor: o.valor, cotizacion: o.cotizacion || '', recomendado: !!o.recomendado && !grupo, lineas: o.lineas || [] })) });
+      m.remove(); toast(grupo ? 'Oferta agregada' : 'Solicitud enviada a gerencia'); CP.filtro = 'pend'; vCompras(true);
+    } catch (e) { fallo(e); b.disabled = false; b.textContent = grupo ? 'Agregar' : 'Enviar a gerencia'; }
+  };
+}
+function modalFormalizar(o) {
+  const m = document.createElement('div'); m.className = 'modal';
+  const enl = (u, t) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>` : '<span class="muted">sin archivo</span>';
+  m.innerHTML = `<div role="dialog" aria-modal="true" aria-label="Formalizar compra" style="width:min(760px,100%)"><b style="font-size:19px">Formalizar compra</b>
+    <span class="muted">${esc(o.proyecto)} · <b>${esc(o.proveedor)}</b> · ${$$(o.valor)} · VoBo ${esc(fFecha(o.voboFecha))}${o.decidioNombre ? ' por ' + esc(o.decidioNombre) : ''}</span>
+    ${o.comentarioGerencia ? `<div class="note n-b">Gerencia: ${esc(o.comentarioGerencia)}</div>` : ''}
+    <div class="card pad col" style="gap:8px"><b>1 · Orden de compra</b><div class="row" style="flex-wrap:wrap"><div><label class="f" for="fn">N.° de OC</label><input class="in" id="fn" value="${esc(o.numeroOC || '')}" style="width:160px"></div>
+      <div class="grow"><label class="f" for="fo">PDF de la OC</label><input class="in" type="file" id="fo" accept=".pdf,image/*"></div><span>${enl(o.oc, 'OC cargada')}</span></div></div>
+    <div class="card pad col" style="gap:8px"><b>2 · Pago</b><div class="row" style="flex-wrap:wrap"><div><label class="f" for="fp">Fecha de pago</label><input class="in" type="date" id="fp" value="${esc(o.fechaPago || '')}"></div>
+      <div class="grow"><label class="f" for="fs">Soporte (pantallazo o PDF)</label><input class="in" type="file" id="fs" accept=".pdf,image/*"></div><span>${enl(o.soportePago, 'Soporte cargado')}</span></div></div>
+    <div class="card pad col" style="gap:8px"><b>3 · Recepción</b><div class="row" style="flex-wrap:wrap"><div><label class="f" for="fr">Fecha de recepción</label><input class="in" type="date" id="fr" value="${esc(o.fechaRecepcion || '')}"></div>
+      <div class="grow"><label class="f" for="fc">Comentario de recepción</label><input class="in" id="fc" value="${esc(o.comentarioRecepcion || '')}" placeholder="Ej.: recibido completo, factura FE-1234"></div></div></div>
+    <span class="muted">${o.cerrada ? 'Esta compra ya está cerrada.' : 'Al completar las tres etapas la compra se cierra sola.'}</span>
+    <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn g" type="button" id="fcan">Cancelar</button><button class="btn" type="button" id="fok">Guardar</button></div></div>`;
+  document.body.appendChild(m);
+  m.querySelector('#fcan').onclick = () => m.remove();
+  m.querySelector('#fok').onclick = async () => {
+    const q = id => m.querySelector('#' + id), b = q('fok'); b.disabled = true;
+    try {
+      const c = {};
+      const sube = async (inp, tipo, etq) => { const f = inp.files[0]; if (!f) return '';
+        b.textContent = 'Subiendo ' + etq + '…'; const dataUrl = f.type.startsWith('image/') ? await comprimir(f, 1800) : await leerArchivo(f);
+        return (await api('c_subir', { tipo, dataUrl, nombre: o.proyecto + ' - ' + o.proveedor + ' - ' + etq + ' - ' + f.name })).url; };
+      const uo = await sube(q('fo'), 'oc', 'OC'); if (uo) c.oc = uo;
+      const us = await sube(q('fs'), 'pago', 'pago'); if (us) c.soportePago = us;
+      if (q('fn').value.trim() !== (o.numeroOC || '')) c.numeroOC = q('fn').value.trim();
+      if (q('fp').value !== (o.fechaPago || '')) c.fechaPago = q('fp').value;
+      if (q('fr').value !== (o.fechaRecepcion || '')) c.fechaRecepcion = q('fr').value;
+      if (q('fc').value.trim() !== (o.comentarioRecepcion || '')) c.comentarioRecepcion = q('fc').value.trim();
+      if (!Object.keys(c).length) { m.remove(); return; }
+      b.textContent = 'Guardando…';
+      const r = await api('c_formalizar', { id: o.id, cambios: c });
+      m.remove(); toast(r.cerrada ? 'Compra cerrada' : 'Datos guardados'); vCompras(true);
+    } catch (e) { fallo(e); b.disabled = false; b.textContent = 'Guardar'; }
+  };
 }
 
 /* ---------- F. Avance de técnicos ---------- */
@@ -798,21 +1095,18 @@ function modalInforme() {
     <span class="muted">Recomendado: 6 meses, para mostrar tendencias.</span>
     <div class="row"><div><label class="f" for="gd">Desde</label><input class="in" type="date" id="gd" value="${IND.desde || ini.toISOString().slice(0, 10)}"></div>
       <div><label class="f" for="gh">Hasta</label><input class="in" type="date" id="gh" value="${IND.hasta || hoy.toISOString().slice(0, 10)}"></div></div>
-    <b style="font-size:14px">Metas</b>
-    <div class="grid3"><div><label class="f" for="m1">Cumplimiento del plan (%)</label><input class="in" type="number" id="m1" value="90"></div>
-      <div><label class="f" for="m2">Equipos críticos C1/C2 (%)</label><input class="in" type="number" id="m2" value="95"></div>
-      <div><label class="f" for="m3">Oportunidad (%)</label><input class="in" type="number" id="m3" value="85"></div>
-      <div><label class="f" for="m4">Preventivo sobre total (%)</label><input class="in" type="number" id="m4" value="80"></div>
-      <div><label class="f" for="m5">MTTR máximo (min)</label><input class="in" type="number" id="m5" value="90"></div>
-      <div><label class="f" for="m6">Remanente máximo (tareas)</label><input class="in" type="number" id="m6" value="20"></div></div>
+    <div class="row" style="justify-content:space-between"><span class="muted" id="gmet"></span><button class="btn g s" type="button" id="gmb">Editar metas</button></div>
     <div><label class="f" for="gcon">Conclusiones del periodo (aparecen en el resumen ejecutivo; una por línea)</label><textarea class="in" id="gcon" rows="4" placeholder="Ej.: El cumplimiento del plan subió de 81 % a 92 %…"></textarea></div>
     <div><label class="f" for="gdec">Decisiones o recursos que se solicitan a gerencia (una por línea)</label><textarea class="in" id="gdec" rows="3" placeholder="Ej.: Aprobar el piloto de monitoreo con CT en 6 equipos críticos"></textarea></div>
     <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn g" type="button" id="gc">Cancelar</button><button class="btn" type="button" id="gok">Generar informe</button></div></div>`;
   document.body.appendChild(m);
+  const pintaMetas = () => { const M = metasInd(); m.querySelector('#gmet').textContent = 'Metas de primer nivel: ' + IND_DEF.filter(d => !d[1]).map(d => d[0] + ' ' + (M[d[0]] == null ? 'sin meta' : fmtInd(M[d[0]], d[4]))).join(' · '); };
+  pintaMetas(); m.querySelector('#gmb').onclick = () => modalMetas(pintaMetas);
   m.querySelector('#gc').onclick = () => m.remove();
   m.querySelector('#gok').onclick = async () => {
     const v = id => m.querySelector('#' + id).value;
-    const metas = { cumpl: +v('m1'), crit: +v('m2'), oport: +v('m3'), pc: +v('m4'), mttr: +v('m5'), backlog: +v('m6') };
+    const metas = metasInd(), p100 = k => metas[k] == null ? 0 : Math.round(metas[k] * 100);
+    Object.assign(metas, { cumpl: p100('N1.1'), crit: p100('N2.3'), oport: p100('N2.2'), pc: p100('N2.13'), mttr: metas['N2.11'] == null ? 9999 : metas['N2.11'], backlog: metas['N2.5'] == null ? 9999 : metas['N2.5'] });
     const w = window.open('', '_blank');
     if (!w) return toast('Permite las ventanas emergentes de esta página para ver el informe');
     w.document.write('<p style="font-family:sans-serif;padding:24px">Calculando indicadores… (puede tardar hasta 30 s)</p>');
@@ -883,8 +1177,12 @@ function htmlInforme(D, M, conclus, decis) {
   const horasTec = D.tecnicos.filter(t => validos.has(t.tecnico)).map(t => ({ l: t.tecnico, v: Math.round(t.min / 60) })).sort((a, b) => b.v - a.v).slice(0, 10);
   const lineas = t => String(t || '').split('\n').map(x => x.trim()).filter(Boolean);
   let n = 0;
-  const ficha = (titulo, valor, color, grafico, que, como, fuente, impacto, extra) => `<section class="ficha"><div class="fh"><span class="num">${++n}</span><h3>${titulo}</h3><span class="val" style="color:${color}">${valor}</span></div>
-    <div class="fb"><div class="graf">${grafico}${extra || ''}</div><dl><dt>Qué mide</dt><dd>${que}</dd><dt>Cómo se calcula</dt><dd>${como}</dd><dt>De dónde sale</dt><dd>${fuente}</dd><dt>Cómo influye en la empresa</dt><dd>${impacto}</dd></dl></div></section>`;
+  const V = valoresInd(D, M);
+  const mesesInd = id => { const I = V[id]; if (!I || !I.serie) return '';
+    return `<div class="mesesI"><b>${I.id} por mes:</b> ${I.serie.map((v, i) => v == null ? '' : `<span style="color:${COL_EST[estadoInd(v, I.meta, I.sentido)]}">${etM(I.meses[i])} ${fmtInd(v, I.u)}</span>`).filter(Boolean).join(' · ') || 'sin datos'}</div>`; };
+  const ficha = (titulo, valor, color, grafico, que, como, fuente, impacto, extra) => { const [cod, tit] = titulo.indexOf('|') >= 0 ? titulo.split('|') : [String(++n), titulo];
+    return `<section class="ficha"><div class="fh"><span class="num">${cod}</span><h3>${tit}</h3><span class="val" style="color:${color}">${valor}</span></div>
+    <div class="fb"><div class="graf">${grafico}${extra || ''}</div><dl><dt>Qué mide</dt><dd>${que}</dd><dt>Cómo se calcula</dt><dd>${como}</dd><dt>De dónde sale</dt><dd>${fuente}</dd><dt>Cómo influye en la empresa</dt><dd>${impacto}</dd></dl></div></section>`; };
   const kpi = (t, v, sub, color, svg) => `<div class="kpi"><span>${t}</span>${svg || `<b style="color:${color}">${v}</b>`}<small>${sub}</small></div>`;
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Informe de indicadores de mantenimiento · ${e(D.periodo.desde)} a ${e(D.periodo.hasta)}</title>
 <style>
@@ -895,11 +1193,12 @@ function htmlInforme(D, M, conclus, decis) {
 .portada h1{font-size:26px;margin:4px 0}.portada .sub{color:#C9CED6;font-size:13px}
 .mag{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:16px 0}.mag div{background:#F3F5F8;border-radius:10px;padding:12px}.mag b{display:block;font-size:24px;color:#1D4E89}.mag span{font-size:11px;color:#5B6470}
 h2{font-size:18px;margin:26px 0 10px;padding-bottom:6px;border-bottom:3px solid #16191D}
-.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.kpi{border:1px solid #DCE0E5;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;align-items:flex-start}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.kpis5{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}.kpis5 .kpi{border:1px solid #DCE0E5;border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:3px}.kpis5 .kpi span{font-size:10px;text-transform:none;letter-spacing:0;font-weight:700;color:#1D4E89}.kpis5 .kpi b{font-size:22px}.kpis5 .kpi small{font-size:10px;color:#5B6470}
+.t2 .n1r td{background:#EEF4FB;border-top:2px solid #1D4E89}.t2 td{vertical-align:middle}.mesesI{font-size:10px;color:#5B6470;margin-top:6px;line-height:1.5}.kpi{border:1px solid #DCE0E5;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;align-items:flex-start}
 .kpi span{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#5B6470}.kpi b{font-size:26px}.kpi small{color:#5B6470;font-size:11px}
 .cajas{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.caja{border-radius:10px;padding:12px 14px}.caja ul{margin:6px 0 0;padding-left:18px}.caja li{margin:3px 0}
 .ficha{border:1px solid #DCE0E5;border-radius:12px;padding:12px 14px;margin:10px 0;break-inside:avoid}.fh{display:flex;align-items:center;gap:10px}
-.fh h3{font-size:15px;margin:0;flex:1}.fh .num{width:24px;height:24px;border-radius:12px;background:#16191D;color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}.fh .val{font-size:22px;font-weight:700}
+.fh h3{font-size:15px;margin:0;flex:1}.fh .num{min-width:24px;height:24px;padding:0 8px;white-space:nowrap;border-radius:12px;background:#16191D;color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}.fh .val{font-size:22px;font-weight:700}
 .fb{display:grid;grid-template-columns:1.15fr 1fr;gap:16px;margin-top:8px}.graf{min-width:0}dl{margin:0}dt{font-weight:700;font-size:11px;color:#1D4E89;text-transform:uppercase;margin-top:6px}dd{margin:2px 0 0}
 .ley{display:flex;gap:12px;font-size:10px;color:#5B6470;margin-top:4px}.ley i{display:inline-block;width:10px;height:10px;margin-right:4px;vertical-align:-1px}
 .flujo{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}.flujo div{border:2px solid #1D4E89;border-radius:8px;padding:8px 10px;font-weight:700;font-size:11px;text-align:center;min-width:110px}.flujo span{font-size:18px;color:#1D4E89}
@@ -920,60 +1219,34 @@ table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #E4E7EB;
   <div><b>${fmtN(Mg.equipos)}</b><span>equipos activos y ${fmtN(Mg.areas)} áreas · ${fmtN(Mg.tareasPlan)} actividades en el plan</span></div>
   <div><b>${fmtN(Mg.fotosHistoricas)}</b><span>evidencias fotográficas · ${fmtN(Mg.tecnicos)} técnicos activos</span></div></div>
 
-<h2>Resumen ejecutivo</h2>
-<div class="kpis">
-  ${kpi('Cumplimiento del plan', '', 'meta ' + M.cumpl + ' %', '', gGauge(cumpl, M.cumpl, sem(cumpl, M.cumpl)))}
-  ${kpi('Equipos críticos C1/C2', '', 'meta ' + M.crit + ' %', '', gGauge(critP, M.crit, sem(critP, M.crit)))}
-  ${kpi('Oportunidad (a tiempo)', '', 'meta ' + M.oport + ' %', '', gGauge(oport, M.oport, sem(oport, M.oport)))}
-  ${kpi('Preventivo sobre total', '', 'meta ' + M.pc + ' % · por eventos', '', gGauge(pcEv, M.pc, sem(pcEv, M.pc)))}
-  ${kpi('Correctivos', fmtN(F.correctivos), 'en el periodo', '#8E1F1F')}
-  ${kpi('Remanente actual', fmtN(D.backlog), 'tareas vencidas por subsanar · máx. ' + M.backlog, sem(D.backlog, M.backlog, true))}
-  ${kpi('MTTR', F.mttr == null ? '—' : F.mttr + ' min', 'tiempo medio de reparación · máx. ' + M.mttr, F.mttr == null ? '#5B6470' : sem(F.mttr, M.mttr, true))}
-  ${kpi('Reincidencia', fmtN(D.reincidencia.equipos), 'equipos con falla repetida en ≤ 30 días', D.reincidencia.equipos ? '#C77700' : '#1B5E34')}</div>
+<h2>Resumen ejecutivo · indicadores de primer nivel</h2>
+<div class="kpis5">${IND_DEF.filter(d => !d[1]).map(d => { const I = V[d[0]];
+  return `<div class="kpi"><span>${I.id} · ${e(I.nombre)}</span>${I.u === '%' && I.v != null && I.meta != null && I.sentido === 'max' ? gGauge(Math.round(100 * I.v), Math.round(100 * I.meta), COL_EST[I.estado]) : `<b style="color:${COL_EST[I.estado]}">${fmtInd(I.v, I.u)}</b>`}
+    <small>${textoMeta(I)} · <strong style="color:${COL_EST[I.estado]}">${TXT_EST[I.estado]}</strong></small>${sparkInd(I, 170)}</div>`; }).join('')}</div>
 <div class="cajas"><div class="caja" style="background:#EEF4FB"><b>Conclusiones</b>${lineas(conclus).length ? '<ul>' + lineas(conclus).map(x => '<li>' + e(x) + '</li>').join('') + '</ul>' : '<p style="color:#5B6470">—</p>'}</div>
   <div class="caja" style="background:#FDF1E4"><b>Decisiones y recursos solicitados</b>${lineas(decis).length ? '<ul>' + lineas(decis).map(x => '<li>' + e(x) + '</li>').join('') + '</ul>' : '<p style="color:#5B6470">—</p>'}</div></div>
 
-<h2>A · Cumplimiento del plan preventivo</h2>
-${ficha('Cumplimiento del plan preventivo', cumpl + ' %', sem(cumpl, M.cumpl), gLinea(porMes, 'pc', '#1D4E89', M.cumpl),
+<h2>Tablero de segundo nivel</h2>
+<table class="t2"><tr><th>Indicador</th><th>Periodo</th><th>Meta</th><th>Estado</th><th>Tendencia (6 meses)</th></tr>
+${IND_DEF.filter(d => !d[1]).map(n => { const I = V[n[0]];
+  return `<tr class="n1r"><td><b>${I.id} · ${e(I.nombre)}</b></td><td><b>${fmtInd(I.v, I.u)}</b></td><td>${textoMeta(I)}</td><td><b style="color:${COL_EST[I.estado]}">${TXT_EST[I.estado]}</b></td><td>${sparkInd(I, 140)}</td></tr>`
+    + IND_DEF.filter(d => d[1] === n[0]).map(d => { const J = V[d[0]];
+      return `<tr><td style="padding-left:18px">${J.id} · ${e(J.nombre)}</td><td>${fmtInd(J.v, J.u)}</td><td>${textoMeta(J)}</td><td style="color:${COL_EST[J.estado]}">${TXT_EST[J.estado]}</td><td>${J.id === 'N2.19' ? 'Llega con el módulo de inventario' : sparkInd(J, 140)}</td></tr>`; }).join(''); }).join('')}</table>
+
+<h2>N1.1 · Cumplimiento del plan preventivo</h2>
+${ficha('N1.1|Cumplimiento del plan preventivo', cumpl + ' %', sem(cumpl, M.cumpl), gLinea(porMes, 'pc', '#1D4E89', M.cumpl),
   'Qué proporción de las tareas preventivas programadas se ejecutó.', 'Tareas ejecutadas ÷ tareas programadas en el mes. Las quincenales cuentan una vez por quincena; las mensuales, una vez por mes (en cualquiera de sus dos quincenas).',
   'Plan de mantenimiento (PLAN) cruzado con ' + fmtN(Mg.ventanasEvaluadas) + ' tareas programadas y el código de cada registro.', 'Es la base de la confiabilidad: cada tarea no hecha es un riesgo de falla, de parada de línea y de no conformidad en auditorías sanitarias y de clientes.')}
-${ficha('Cumplimiento en equipos críticos (C1/C2)', critP + ' %', sem(critP, M.crit), gHBarras(['C1', 'C2', 'C3', 'C4'].filter(k => C.porClase[k]).map(k => ({ l: k + ' · ' + C.porClase[k].prog + ' tareas', v: pct(C.porClase[k].AT + C.porClase[k].EX, C.porClase[k].prog), c: k <= 'C2' ? '#8E1F1F' : '#1D4E89' })), '#1D4E89', ' %'),
-  'Cumplimiento del plan solo en los equipos de mayor criticidad.', 'Igual que el anterior, filtrado a los equipos clasificados C1 y C2 (metodología UNE-EN 16646).', 'Evaluación de criticidad de cada equipo + plan + registros.',
-  'Calderas, chiller, pasterizador u homogenizador fuera de servicio detienen la producción completa: aquí el cumplimiento debe ser el más alto.')}
-${ficha('Oportunidad', oport + ' %', sem(oport, M.oport), gLinea(porMes, 'op', '#1B5E34', M.oport),
-  'Qué parte del plan se ejecutó dentro de su quincena.', 'Tareas a tiempo (AT) ÷ programadas. Las ejecutadas tarde cuentan como subsanadas (EX).', 'Registros de la app con su código de quincena. En el histórico anterior a la app toda ejecución se toma como a tiempo.',
-  'Una tarea atrasada deja al equipo expuesto durante el atraso; la oportunidad mide la disciplina de la programación.')}
-${ficha('Remanente (tareas por subsanar)', fmtN(D.backlog), sem(D.backlog, M.backlog, true), gBarras(porMes.map(q => ({ label: q.label, NE: q.NE })), [{ k: 'NE', color: '#8E1F1F' }]) + '<div class="ley"><span><i style="background:#8E1F1F"></i>Tareas no ejecutadas por mes</span></div>',
+${ficha('N2.1 · N2.5|No ejecutadas y remanente por subsanar', fmtN(D.backlog), sem(D.backlog, M.backlog, true), gBarras(porMes.map(q => ({ label: q.label, NE: q.NE })), [{ k: 'NE', color: '#8E1F1F' }]) + '<div class="ley"><span><i style="background:#8E1F1F"></i>Tareas no ejecutadas por mes</span></div>' + mesesInd('N2.1') + mesesInd('N2.5'),
   'Trabajo atrasado acumulado.', 'Tareas vencidas de quincenas anteriores aún pendientes (hoy) y no ejecutadas por mes.', 'Programación de PLAN frente a registros.',
   'Si el remanente crece de forma sostenida, el equipo está subdimensionado o la programación no es realista: es una alerta temprana de recursos.')}
 
-<h2>B · Fallas y correctivos</h2>
-${ficha('Correctivos por mes', fmtN(F.correctivos), '#8E1F1F', gBarras(rM.map(x => ({ label: x.label, corr: x.corr })), [{ k: 'corr', color: '#C0392B' }]) + '<div class="ley"><span><i style="background:#C0392B"></i>Correctivos registrados por mes</span></div>',
-  'Cuántas fallas se atendieron y su tendencia.', 'Conteo mensual de registros tipo «Mantenimiento correctivo».', fmtN(Mg.registrosPeriodo) + ' registros del periodo (sistema nuevo, Hoja 1 y formulario).',
-  'Es el resultado que el mantenimiento preventivo busca reducir: menos correctivos significa menos paradas no planeadas, menos desperdicio y menos horas extra.')}
-${ficha('Equipos con más fallas (Pareto)', (F.paretoEquipos || []).length ? e(F.paretoEquipos[0].codigo) : '—', '#8E1F1F', gHBarras((F.paretoEquipos || []).slice(0, 10).map(p => ({ l: p.codigo + ' ' + p.nombre, v: p.n })), '#C0392B'),
-  'En qué equipos se concentran las fallas.', 'Correctivos por equipo (códigos E), de mayor a menor (top 10). Total en equipos: ' + fmtN(F.correctivosEquipos) + '.', 'Registros correctivos del periodo por código de equipo.',
-  'Pocos equipos suelen concentrar la mayoría de fallas: ahí se justifican reparaciones mayores, repotenciación, reemplazo o refuerzo del plan.')}
-${ficha('Áreas con más intervenciones correctivas', (F.paretoAreas || []).length ? e(F.paretoAreas[0].codigo) : '—', '#C77700', gHBarras((F.paretoAreas || []).slice(0, 10).map(p => ({ l: p.codigo + ' ' + p.nombre, v: p.n })), '#C77700'),
-  'Qué áreas locativas demandan más arreglos (infraestructura, instalaciones, cuartos fríos, bodegas).', 'Correctivos por área (códigos A y M), de mayor a menor (top 10). Total en áreas: ' + fmtN(F.correctivosAreas) + '.', 'Registros correctivos del periodo por código de área.',
-  'Orienta las inversiones en infraestructura y adecuaciones locativas, separadas de las de maquinaria.')}
-${ficha('Relación preventivo / correctivo', pcEv + ' %', sem(pcEv, M.pc), `<div style="display:flex;gap:18px;align-items:center">${gDona([{ v: F.preventivos, c: '#1D4E89' }, { v: F.correctivos, c: '#C0392B' }])}<div>Por eventos: <b>${pcEv} %</b> preventivo<br>Por horas: <b>${pcHr} %</b> preventivo<br><span style="color:#5B6470">${fmtN(F.horasPrev)} h preventivas · ${fmtN(F.horasCorr)} h correctivas</span></div></div>`,
-  'Cuánto del trabajo es planeado frente a «apagar incendios».', 'Preventivos ÷ (preventivos + correctivos), por número de registros y por horas.', 'Tipo y tiempo de cada registro.',
-  'Indicador de madurez del mantenimiento. La referencia usual de la industria es que al menos el 80 % del trabajo sea planeado; por debajo, los costos y las paradas se disparan.')}
-${ficha('Tiempo medio de reparación (MTTR)', F.mttr == null ? '—' : F.mttr + ' min', F.mttr == null ? '#5B6470' : sem(F.mttr, M.mttr, true), gHBarras(F.pareto.filter(p => p.mttr != null).sort((a, b) => b.mttr - a.mttr).slice(0, 8).map(p => ({ l: p.codigo + ' ' + p.nombre, v: p.mttr })), '#C77700', ' min'),
-  'Cuánto tarda en promedio una reparación.', 'Promedio del tiempo registrado en los correctivos.', 'Tiempo reportado por el técnico. En el histórico se registraban rangos («<30 minutos»), por lo que el valor es aproximado; desde la app es exacto.',
-  'Cada minuto de reparación de un equipo de línea es producción detenida; reducir el MTTR (repuestos disponibles, procedimientos claros) aumenta la capacidad productiva.')}
-${ficha('Intervalo medio entre fallas (MTBF calendario)', D.mtbf.global == null ? '—' : D.mtbf.global + ' días', '#1D4E89', gHBarras(D.mtbf.equipos.slice(0, 8).map(p => ({ l: p.codigo + ' ' + p.nombre + ' (' + p.n + ' fallas)', v: p.dias })), '#C77700', ' d'),
-  'Cada cuánto falla un equipo.', 'Promedio de días entre correctivos consecutivos de un mismo equipo (equipos con 2 o más fallas). Se muestran los de intervalo más corto.', 'Fechas de los correctivos. Mide días calendario; con el monitoreo de funcionamiento real se medirá en horas de operación.',
-  'Intervalos cortos señalan equipos que fallan con frecuencia: candidatos a análisis de causa raíz.')}
-${ficha('Reincidencia de fallas', fmtN(D.reincidencia.equipos) + ' equipos', D.reincidencia.equipos ? '#C77700' : '#1B5E34', gHBarras(D.reincidencia.lista.map(p => ({ l: p.codigo + ' ' + p.nombre, v: p.veces })), '#C77700', ' rep.'),
-  'Si las reparaciones resuelven el problema de fondo.', 'Equipos con un correctivo a 30 días o menos del anterior.', 'Fechas de los correctivos por equipo.',
-  'Una falla que se repite indica reparación provisional o causa no atendida: cuesta doble en horas, repuestos y producción.')}
-${ficha('Equipos que quedaron no operativos', fmtN(F.noOperativos.length), F.noOperativos.length ? '#8E1F1F' : '#1B5E34', F.noOperativos.length ? `<table><tr><th>Equipo</th><th>Fecha</th><th>Situación</th></tr>${F.noOperativos.slice(0, 8).map(x => `<tr><td>${e(x.codigo)} ${e(x.nombre)}</td><td>${e(x.fecha)}</td><td>${e(x.desc)}</td></tr>`).join('')}</table>` : '<span style="color:#5B6470">Ninguno según el último registro de cada equipo.</span>',
-  'Qué equipos siguen fuera de servicio.', 'Equipos cuyo último registro indica «no queda en condiciones de operar».', 'Campo «¿Queda operativo?» de cada registro.',
-  'Equipos fuera de servicio reducen capacidad o exigen reprogramar producción; requieren seguimiento y, a veces, decisión de compra.')}
-
-<h2>C · Personas y recursos</h2>
+${ficha('N2.2|Oportunidad', oport + ' %', sem(oport, M.oport), gLinea(porMes, 'op', '#1B5E34', M.oport),
+  'Qué parte del plan se ejecutó dentro de su quincena.', 'Tareas a tiempo (AT) ÷ programadas. Las ejecutadas tarde cuentan como subsanadas (EX).', 'Registros de la app con su código de quincena. En el histórico anterior a la app toda ejecución se toma como a tiempo.',
+  'Una tarea atrasada deja al equipo expuesto durante el atraso; la oportunidad mide la disciplina de la programación.')}
+${ficha('N2.3|Cumplimiento en equipos críticos (C1/C2)', critP + ' %', sem(critP, M.crit), gHBarras(['C1', 'C2', 'C3', 'C4'].filter(k => C.porClase[k]).map(k => ({ l: k + ' · ' + C.porClase[k].prog + ' tareas', v: pct(C.porClase[k].AT + C.porClase[k].EX, C.porClase[k].prog), c: k <= 'C2' ? '#8E1F1F' : '#1D4E89' })), '#1D4E89', ' %'),
+  'Cumplimiento del plan solo en los equipos de mayor criticidad.', 'Igual que el anterior, filtrado a los equipos clasificados C1 y C2 (metodología UNE-EN 16646).', 'Evaluación de criticidad de cada equipo + plan + registros.',
+  'Calderas, chiller, pasterizador u homogenizador fuera de servicio detienen la producción completa: aquí el cumplimiento debe ser el más alto.')}
 ${(() => {
   const personal = G.res.tecnicos, regPor = {}; D.tecnicos.forEach(t => regPor[t.tecnico] = t);
   const filas = personal.map(t => { const x = C.porTecnico[t.nombre], r = regPor[t.nombre] || { prev: 0, corr: 0, total: 0 };
@@ -988,21 +1261,61 @@ ${(() => {
     ${sinAsig.length ? `<b style="font-size:11px;color:#5B6470;display:block;margin-top:10px">SIN EQUIPOS ASIGNADOS · registros en el periodo</b>
       <table><tr><th>Persona</th><th>Rol</th><th>Preventivos</th><th>Correctivos</th></tr>${sinAsig.map(f => `<tr><td>${esc(f.nombre)}</td><td>${esc(f.rol)}</td><td>${fmtN(f.prev)}</td><td>${fmtN(f.corr)}</td></tr>`).join('')}</table>` : ''}
     <div style="font-size:11px;color:#5B6470;margin-top:6px">Registros del periodo: ${fmtN(regAsig)} de técnicos con equipos asignados · ${fmtN(regSin)} de personal sin equipos asignados.</div>`;
-  return ficha('Personal técnico y cumplimiento por técnico', asig.length + ' de ' + filas.length, '#1D4E89', graf,
+  return ficha('N2.4 · N2.15|Personal técnico y cumplimiento por técnico', asig.length + ' de ' + filas.length, '#1D4E89', graf,
     'Cuántas personas conforman el equipo técnico, a cuántas se les asigna el plan y cómo cumple cada una.',
     'Cumplimiento = tareas ejecutadas ÷ programadas en los equipos de los que cada técnico es responsable. Al personal sin equipos asignados no se le calcula cumplimiento: se muestra su aporte en registros.',
     'Lista de técnicos (' + filas.length + ' activos) + asignación de equipos + plan + registros del periodo.',
     'Muestra si la carga del plan está bien repartida en todo el personal disponible: hoy ' + asig.length + ' personas sostienen el plan preventivo y ' + (filas.length - asig.length) + ' apoyan sin equipos a cargo (correctivos, supervisión u otras labores). Es la base para balancear asignaciones o justificar personal.');
 })()}
-${ficha('Horas-hombre de mantenimiento', fmtN(F.horasPrev + F.horasCorr) + ' h', '#1D4E89', gBarras(rM.map(x => ({ label: x.label, hp: x.hp, hc: x.hc })), [{ k: 'hp', color: '#1D4E89' }, { k: 'hc', color: '#C0392B' }]) + '<div class="ley"><span><i style="background:#1D4E89"></i>Horas preventivas</span><span><i style="background:#C0392B"></i>Horas correctivas</span></div>' + gHBarras(horasTec, '#5B6470', ' h'),
-  'En qué se invierte el tiempo del personal.', 'Suma del tiempo registrado por tipo de trabajo, por mes y por técnico.', 'Tiempo reportado en cada registro (aproximado en el histórico).',
-  'Muestra la capacidad real del equipo y cuánto tiempo se pierde en fallas que podrían prevenirse.')}
-${ficha('Motivos de no ejecución', fmtN(D.justificaciones.reduce((a, x) => a + x.n, 0)), '#5B6470', gHBarras(D.justificaciones.map(x => ({ l: x.motivo, v: x.n })), '#5B6470'),
+${ficha('N2.6|Motivos de no ejecución', fmtN(D.justificaciones.reduce((a, x) => a + x.n, 0)), '#5B6470', gHBarras(D.justificaciones.map(x => ({ l: x.motivo, v: x.n })), '#5B6470'),
   'Qué impide cumplir el plan.', 'Tareas justificadas por los técnicos («no se pudo ejecutar»), agrupadas por motivo.', 'Justificaciones registradas en la app (disponibles desde su puesta en marcha).',
   'Separa lo que depende de mantenimiento de lo que no (producción no libera el equipo, falta de repuestos): orienta decisiones entre áreas.')}
-${ficha('Servicios de contratistas', fmtN(D.contratistas.servicios) + ' (' + D.contratistas.pct + ' %)', '#5B6470', gHBarras(D.contratistas.top.map(x => ({ l: x.nombre, v: x.n })), '#5B6470'),
+
+<h2>N1.2 · Correctivos frente a preventivos</h2>
+${ficha('N1.2|Correctivos frente a preventivos', fmtInd(V['N1.2'].v, '%'), COL_EST[V['N1.2'].estado], gBarras(rM.map(x => ({ label: x.label, corr: x.corr })), [{ k: 'corr', color: '#C0392B' }]) + '<div class="ley"><span><i style="background:#C0392B"></i>Correctivos registrados por mes</span></div>' + mesesInd('N1.2'),
+  'Cuántas fallas se atienden por cada preventivo registrado, y su tendencia.', 'Correctivos ÷ preventivos registrados en el mes (' + fmtN(F.correctivos) + ' correctivos y ' + fmtN(F.preventivos) + ' preventivos en el periodo). Meta: ' + textoMeta(V['N1.2']) + '.', fmtN(Mg.registrosPeriodo) + ' registros del periodo (sistema nuevo, Hoja 1 y formulario).',
+  'Es el resultado que el mantenimiento preventivo busca reducir: menos correctivos significa menos paradas no planeadas, menos desperdicio y menos horas extra.')}
+${ficha('N2.7 · N2.8|Equipos con más fallas (Pareto)', (F.paretoEquipos || []).length ? e(F.paretoEquipos[0].codigo) : '—', '#8E1F1F', gHBarras((F.paretoEquipos || []).slice(0, 10).map(p => ({ l: p.codigo + ' ' + p.nombre, v: p.n })), '#C0392B'),
+  'En qué equipos se concentran las fallas.', 'Correctivos por equipo (códigos E), de mayor a menor (top 10). Total en equipos: ' + fmtN(F.correctivosEquipos) + ' = ' + fmtInd(V['N2.7'].v, '%') + ' de los preventivos programados (N2.7). Los 10 primeros concentran ' + fmtInd(V['N2.8'].v, '%') + ' de las fallas (N2.8).', 'Registros correctivos del periodo por código de equipo.',
+  'Pocos equipos suelen concentrar la mayoría de fallas: ahí se justifican reparaciones mayores, repotenciación, reemplazo o refuerzo del plan.')}
+${ficha('N2.9|Áreas con más intervenciones correctivas', (F.paretoAreas || []).length ? e(F.paretoAreas[0].codigo) : '—', '#C77700', gHBarras((F.paretoAreas || []).slice(0, 10).map(p => ({ l: p.codigo + ' ' + p.nombre, v: p.n })), '#C77700'),
+  'Qué áreas locativas demandan más arreglos (infraestructura, instalaciones, cuartos fríos, bodegas).', 'Correctivos por área (códigos A y M), de mayor a menor (top 10). Total en áreas: ' + fmtN(F.correctivosAreas) + '.', 'Registros correctivos del periodo por código de área.',
+  'Orienta las inversiones en infraestructura y adecuaciones locativas, separadas de las de maquinaria.')}
+${ficha('N2.10|Reincidencia de fallas', fmtN(D.reincidencia.equipos) + ' equipos', D.reincidencia.equipos ? '#C77700' : '#1B5E34', gHBarras(D.reincidencia.lista.map(p => ({ l: p.codigo + ' ' + p.nombre, v: p.veces })), '#C77700', ' rep.'),
+  'Si las reparaciones resuelven el problema de fondo.', 'Equipos con un correctivo a 30 días o menos del anterior.', 'Fechas de los correctivos por equipo.',
+  'Una falla que se repite indica reparación provisional o causa no atendida: cuesta doble en horas, repuestos y producción.')}
+
+<h2>N1.3 · Confiabilidad de los equipos (MTBF)</h2>
+${ficha('N1.3|Intervalo medio entre fallas (MTBF calendario)', D.mtbf.global == null ? '—' : D.mtbf.global + ' días', COL_EST[V['N1.3'].estado], gHBarras(D.mtbf.equipos.slice(0, 8).map(p => ({ l: p.codigo + ' ' + p.nombre + ' (' + p.n + ' fallas)', v: p.dias })), '#C77700', ' d') + mesesInd('N1.3'),
+  'Cada cuánto falla un equipo.', 'Promedio de días entre correctivos consecutivos de un mismo equipo (equipos con 2 o más fallas). Se muestran los de intervalo más corto.', 'Fechas de los correctivos. Mide días calendario; con el monitoreo de funcionamiento real se medirá en horas de operación.',
+  'Intervalos cortos señalan equipos que fallan con frecuencia: candidatos a análisis de causa raíz.')}
+${ficha('N2.11|Tiempo medio de reparación (MTTR)', F.mttr == null ? '—' : F.mttr + ' min', F.mttr == null ? '#5B6470' : sem(F.mttr, M.mttr, true), gHBarras(F.pareto.filter(p => p.mttr != null).sort((a, b) => b.mttr - a.mttr).slice(0, 8).map(p => ({ l: p.codigo + ' ' + p.nombre, v: p.mttr })), '#C77700', ' min'),
+  'Cuánto tarda en promedio una reparación.', 'Promedio del tiempo registrado en los correctivos.', 'Tiempo reportado por el técnico. En el histórico se registraban rangos («<30 minutos»), por lo que el valor es aproximado; desde la app es exacto.',
+  'Cada minuto de reparación de un equipo de línea es producción detenida; reducir el MTTR (repuestos disponibles, procedimientos claros) aumenta la capacidad productiva.')}
+${ficha('N2.12|Equipos que quedaron no operativos', fmtN(F.noOperativos.length), F.noOperativos.length ? '#8E1F1F' : '#1B5E34', F.noOperativos.length ? `<table><tr><th>Equipo</th><th>Fecha</th><th>Situación</th></tr>${F.noOperativos.slice(0, 8).map(x => `<tr><td>${e(x.codigo)} ${e(x.nombre)}</td><td>${e(x.fecha)}</td><td>${e(x.desc)}</td></tr>`).join('')}</table>` : '<span style="color:#5B6470">Ninguno según el último registro de cada equipo.</span>',
+  'Qué equipos siguen fuera de servicio.', 'Equipos cuyo último registro indica «no queda en condiciones de operar».', 'Campo «¿Queda operativo?» de cada registro.',
+  'Equipos fuera de servicio reducen capacidad o exigen reprogramar producción; requieren seguimiento y, a veces, decisión de compra.')}
+
+
+<h2>N1.4 · Uso de la capacidad técnica</h2>
+${ficha('N1.4 · N2.14|Uso de la capacidad técnica y horas-hombre', fmtInd(V['N1.4'].v, '%'), COL_EST[V['N1.4'].estado], gBarras(rM.map(x => ({ label: x.label, hp: x.hp, hc: x.hc })), [{ k: 'hp', color: '#1D4E89' }, { k: 'hc', color: '#C0392B' }]) + '<div class="ley"><span><i style="background:#1D4E89"></i>Horas preventivas</span><span><i style="background:#C0392B"></i>Horas correctivas</span></div>' + gHBarras(horasTec, '#5B6470', ' h') + mesesInd('N1.4') + mesesInd('N2.14'),
+  'Qué parte del tiempo disponible del personal técnico queda registrada como trabajo de mantenimiento, y en qué se invierte.', 'N1.4 = horas registradas ÷ (técnicos con equipos asignados × 42 h/semana × días del mes ÷ 7). Meta ' + textoMeta(V['N1.4']) + '. N2.14 = horas registradas en el mes (' + fmtN(F.horasPrev + F.horasCorr) + ' h en el periodo; meta ' + textoMeta(V['N2.14']) + ').', 'Tiempo reportado en cada registro (aproximado en el histórico).',
+  'Muestra la capacidad real del equipo y cuánto tiempo se pierde en fallas que podrían prevenirse.')}
+${ficha('N2.13|Horas preventivas sobre el total', pcHr + ' %', COL_EST[V['N2.13'].estado], `<div style="display:flex;gap:18px;align-items:center">${gDona([{ v: F.preventivos, c: '#1D4E89' }, { v: F.correctivos, c: '#C0392B' }])}<div>Por eventos: <b>${pcEv} %</b> preventivo<br>Por horas: <b>${pcHr} %</b> preventivo<br><span style="color:#5B6470">${fmtN(F.horasPrev)} h preventivas · ${fmtN(F.horasCorr)} h correctivas</span></div></div>`,
+  'Cuánto del trabajo es planeado frente a «apagar incendios».', 'Preventivos ÷ (preventivos + correctivos), por número de registros y por horas.', 'Tipo y tiempo de cada registro.',
+  'Indicador de madurez del mantenimiento. La referencia usual de la industria es que al menos el 80 % del trabajo sea planeado; por debajo, los costos y las paradas se disparan.')}
+${ficha('N2.16|Servicios de contratistas', fmtN(D.contratistas.servicios) + ' (' + D.contratistas.pct + ' %)', '#5B6470', gHBarras(D.contratistas.top.map(x => ({ l: x.nombre, v: x.n })), '#5B6470'),
   'Cuánto del trabajo depende de terceros.', 'Registros marcados como ejecutados por contratista, sobre el total del periodo.', 'Campo «quién ejecuta» de cada registro. Soportes documentales cargados: ' + fmtN(D.contratistas.conSoporte) + '.',
   'Ayuda a decidir qué servicios internalizar o formalizar con contrato, y asegura que cada servicio tenga su soporte para auditorías.')}
+
+
+
+<h2>N1.5 · Compras y presupuesto de mantenimiento</h2>
+${D.compras ? ficha('N1.5 · N2.17|Compras autorizadas y ejecución del presupuesto', V['N1.5'].v == null ? '$ ' + fmtN(D.compras.total) : fmtInd(V['N1.5'].v, '%'), COL_EST[V['N1.5'].estado],
+  gHBarras(Object.keys(D.compras.porCategoria).sort().map(k => ({ l: ({ 1: 'Mantenimiento correctivo', 2: 'Plan preventivo', 3: 'Proyectos', 4: 'Correctivos locativos', 5: 'Otros' })[k] || k, v: D.compras.porCategoria[k] })), '#1D4E89') + mesesInd('N2.17') + mesesInd('N2.18'),
+  'Cuánto se autorizó en compras de mantenimiento y qué parte del presupuesto representa.', 'N1.5 = valor autorizado ÷ (presupuesto mensual × meses). N2.17 = valor autorizado (oferta con VoBo) por mes y categoría. N2.18 = días promedio entre la solicitud y la recepción.',
+  'Módulo de compras y aprobaciones (solicitudes, ofertas y VoBo de gerencia).' + (D.compras.presupuestoMensual ? ' Presupuesto mensual: $ ' + fmtN(D.compras.presupuestoMensual) + '.' : ' Aún no hay presupuesto mensual definido: N1.5 queda sin calcular.'),
+  'Conecta el mantenimiento con el costo: permite ver si el gasto va de la mano con el cumplimiento del plan y la reducción de fallas, y si las compras llegan a tiempo.') : `<div class="ficha" style="color:#5B6470">N1.5 · Compras y presupuesto: se calcula cuando el módulo de compras esté en marcha y se defina el presupuesto mensual. N2.19 · Inventario: llega con el módulo de inventario.</div>`}
 
 <h2>D · Lo que viene: monitoreo del funcionamiento real</h2>
 <div class="ficha"><p style="margin:0 0 6px">Hoy los indicadores se construyen con lo que el personal <b>reporta</b>. El siguiente paso es <b>medir</b> el estado real de los equipos críticos, sin depender de que alguien lo registre.</p>
@@ -1022,38 +1335,26 @@ ${ficha('Servicios de contratistas', fmtN(D.contratistas.servicios) + ' (' + D.c
 <li>Se evalúan solo equipos activos y no se cuentan los meses anteriores a su instalación.</li>
 <li>Los tiempos de los registros históricos se reportaban en rangos; el MTTR y las horas-hombre de esos meses son aproximados.</li>
 <li>Parte de los registros de febrero a octubre de 2026 se recuperaron de una consolidación previa, depurando duplicados y datos inconsistentes.</li>
-<li>Versiones del sistema con que se generó: página ${e(VERSION_PAGINA)} · servidor ${e((G.versiones || {}).backend || '?')} / ${e((G.versiones || {}).gestion || '?')} / ${e((G.versiones || {}).codigo || '?')}.</li></ul></div>
+<li>Versiones del sistema con que se generó: página ${e(VERSION_PAGINA)} · servidor ${e((G.versiones || {}).backend || '?')} / ${e((G.versiones || {}).gestion || '?')} / ${e((G.versiones || {}).codigo || '?')} / compras ${e((G.versiones || {}).compras || '?')}.</li>
+<li>Estructura de indicadores: primer nivel (N1) = resultado del área ante gerencia; segundo nivel (N2) = indicadores que explican cada N1 y orientan la acción. Semáforo: verde en meta; ámbar a menos de 10 % de la meta (o hasta 30 % por encima en los de «menos es mejor»); rojo fuera de meta; gris = seguimiento sin meta.</li></ul></div>
 <div class="firmas"><div>Elaboró · Gestión de Desarrollo</div><div>Revisó</div><div>Gerencia</div></div>
 </div></body></html>`;
 }
 
 /* ---------- Plantilla de registro por área ---------- */
-const CRIT_PLANTILLA = [   // [clave, criterio, unidad, meta mensual, mejor si es, total] · orden y definiciones acordadas con el área
-  ['cumpl', 'Cumplimiento del plan de mantenimiento preventivo', '%', 0.9, 'Más es mejor', 'Promedio'],
-  ['oport', 'Oportunidad (actividades ejecutadas a tiempo)', '%', 0.85, 'Más es mejor', 'Promedio'],
-  ['nePct', 'Actividades preventivas no ejecutadas frente a las programadas', '%', 0.1, 'Menos es mejor', 'Promedio'],
-  ['corrPrev', 'Mantenimientos correctivos frente a los preventivos registrados', '%', 0.05, 'Menos es mejor', 'Promedio'],
-  ['horas', 'Horas-hombre de mantenimiento (meta: 50 % de 10 técnicos asignados × 42 h/semana)', 'Horas', 910, 'Más es mejor', 'Suma'],
-  ['crit', 'Cumplimiento del plan en equipos críticos C1/C2', '%', 0.95, 'Más es mejor', 'Promedio'],
-  ['pcEv', 'Trabajo preventivo sobre el total, por eventos', '%', 0.8, 'Más es mejor', 'Promedio'],
-  ['pcHr', 'Trabajo preventivo sobre el total, por horas', '%', 0.8, 'Más es mejor', 'Promedio'],
-  ['mttr', 'Tiempo medio de reparación MTTR', 'Minutos', 90, 'Menos es mejor', 'Promedio'],
-  ['mtbf', 'Intervalo medio entre fallas MTBF calendario', 'Días', 15, 'Más es mejor', 'Promedio'],
-  ['corrEProg', 'Correctivos en equipos frente a los preventivos programados', '%', 0.1, 'Menos es mejor', 'Promedio'],
-  ['corrA', 'Intervenciones correctivas en áreas', 'Casos', '', 'Menos es mejor', 'Suma'],
-  ['rein', 'Fallas repetidas en equipos (30 días o menos de la anterior)', 'Casos', '', 'Menos es mejor', 'Suma'],
-  ['remanente', 'Remanente de tareas por subsanar (al cierre del mes)', 'Casos', 20, 'Menos es mejor', 'Promedio'],
-  ['noOper', 'Equipos que quedaron no operativos (al cierre del mes)', 'Casos', '', 'Menos es mejor', 'Promedio'],
-  ['ju', 'Tareas no ejecutadas justificadas por los técnicos', 'Casos', '', 'Menos es mejor', 'Suma'],
-  ['contr', 'Servicios ejecutados por contratistas', 'Casos', '', 'Menos es mejor', 'Suma'],
-  ['tecAsig', 'Técnicos con equipos asignados', 'Personas', '', 'Más es mejor', 'Promedio'],
-  ['registros', 'Registros de mantenimiento analizados', 'Unidades', '', 'Más es mejor', 'Suma'],
-  ['progEval', 'Tareas programadas evaluadas para el cumplimiento', 'Unidades', '', 'Más es mejor', 'Suma']];
+// Criterios de la plantilla del área, ordenados por nivel: cada N1 seguido de sus N2 (solo los que tienen serie mensual)
+function critPlantilla() {
+  const M = metasInd(), out = [];
+  IND_DEF.filter(d => !d[1]).forEach(n1 => [n1].concat(IND_DEF.filter(d => d[1] === n1[0])).filter(d => d[3]).forEach(d =>
+    out.push([d[3], d[0] + ' · ' + d[2] + (d[0] === 'N2.14' ? ' (meta: 50 % de 10 técnicos asignados × 42 h/semana)' : ''), d[0] === 'N2.15' ? 'Personas' : UNI_TXT[d[4]],
+      M[d[0]] == null ? '' : M[d[0]], d[6] === 'min' ? 'Menos es mejor' : 'Más es mejor', d[7]])));
+  return out.concat(IND_EXTRA_PLANTILLA);
+}
 function modalPlantilla() {
   const y = new Date().getFullYear();
   const m = document.createElement('div'); m.className = 'modal';
   m.innerHTML = `<div role="dialog" aria-modal="true" aria-label="Llenar plantilla"><b style="font-size:19px">Llenar plantilla de registro por área</b>
-    <span class="muted">Elige el archivo de plantilla (.xlsx) del área. La app escribe en la hoja «Registro» los ${CRIT_PLANTILLA.length} criterios de mantenimiento, de enero hasta el mes elegido, y descargas el mismo archivo diligenciado (formatos, fórmulas y listas intactos). Úsalo cada mes al cierre: los meses anteriores se mantienen y se agrega el nuevo.</span>
+    <span class="muted">Elige el archivo de plantilla (.xlsx) del área. La app escribe en la hoja «Registro» los ${critPlantilla().length} criterios de mantenimiento (primer y segundo nivel), de enero hasta el mes elegido, y descargas el mismo archivo diligenciado (formatos, fórmulas y listas intactos). Úsalo cada mes al cierre: los meses anteriores se mantienen y se agrega el nuevo.</span>
     <div class="row"><div><label class="f" for="pa">Año</label><input class="in" type="number" id="pa" value="${y}" style="width:120px"></div>
       <div><label class="f" for="ph">Hasta el mes</label><select class="in" id="ph">${MESN.map((n, i) => `<option value="${i + 1}" ${i === new Date().getMonth() - 1 ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div class="grow"><label class="f" for="pr">Responsable</label><input class="in" id="pr" value="${esc(G.tec.nombre)}"></div></div>
@@ -1095,15 +1396,16 @@ async function llenarPlantilla(file, P, anio, responsable) {
   const pReg = hojaPath('Registro'); let s = await zip.file(pReg).async('string');
   s = setc(s, 'C4', 'Mantenimiento'); s = setc(s, 'G4', anio); if (responsable) s = setc(s, 'J4', responsable);
   const colMes = ['H', 'J', 'L', 'N', 'P', 'R', 'T', 'V', 'X', 'Z', 'AB', 'AD'];
-  CRIT_PLANTILLA.forEach(([k, nombre, uni, meta, mejor, total], i) => {
+  const CRIT = critPlantilla();
+  CRIT.forEach(([k, nombre, uni, meta, mejor, total], i) => {
     const r = 8 + i;
     s = setc(s, 'C' + r, nombre); s = setc(s, 'D' + r, uni); s = setc(s, 'E' + r, meta); s = setc(s, 'F' + r, mejor); s = setc(s, 'G' + r, total);
     colMes.forEach((col, mi) => {
       const idx = P.meses.indexOf(anio + '-' + String(mi + 1).padStart(2, '0'));
-      s = setc(s, col + r, idx >= 0 ? P.filas[k][idx] : null);
+      s = setc(s, col + r, idx >= 0 && P.filas[k] ? P.filas[k][idx] : null);
     });
   });
-  for (let r = 8 + CRIT_PLANTILLA.length; r <= 37; r++) ['C', 'D', 'E', 'F', 'G'].concat(colMes).forEach(c => { try { s = setc(s, c + r, null); } catch (e) {} });
+  for (let r = 8 + CRIT.length; r <= 37; r++) ['C', 'D', 'E', 'F', 'G'].concat(colMes).forEach(c => { try { s = setc(s, c + r, null); } catch (e) {} });
   zip.file(pReg, s);
   // «Mantenimiento» en la lista de áreas (hoja Listas, columna A) si no está
   try {
