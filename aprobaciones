@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dejamu · Aprobaciones de compra</title>
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+:root{--bg:#F3F4F6;--surface:#fff;--ink:#16191D;--muted:#5B6470;--line:#DCE0E5;--line2:#AEB5BF;--primary:#1D4E89;--psoft:#DCE8F7;
+--at:#1B5E34;--atsoft:#DDF0E4;--ex:#8A3B00;--exsoft:#FDE8D4;--ne:#8E1F1F;--nesoft:#F6DEDE;
+--sans:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;--mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;color-scheme:light}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px}
+button,input,select,textarea{font:inherit;color:inherit}a{color:var(--primary)}:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+.top{background:var(--ink);color:#fff;padding:14px 28px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.top b{font-size:13px;letter-spacing:.08em}.top .r{display:flex;gap:18px;font-size:13px;color:#C9CED6;align-items:center}
+.top button{background:none;border:0;color:#C9CED6;cursor:pointer;font-size:13px}
+.tabs{background:#fff;border-bottom:1px solid var(--line);padding:14px 28px 0;display:flex;gap:26px;overflow-x:auto}
+.tabs button{background:none;border:0;border-bottom:3px solid transparent;padding:0 4px 12px;font-size:15px;color:var(--muted);cursor:pointer;white-space:nowrap}
+.tabs button[aria-selected=true]{color:var(--primary);font-weight:600;border-bottom-color:var(--primary)}
+.tabs .n{display:inline-block;min-width:22px;padding:1px 6px;border-radius:11px;background:var(--exsoft);color:var(--ex);font-size:12px;font-weight:700;margin-left:6px}
+main{padding:18px 28px 60px;max-width:1400px;margin:0 auto}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px}.pad{padding:14px 18px}
+.row{display:flex;gap:12px;align-items:center}.col{display:flex;flex-direction:column;gap:12px}.grow{flex:1 1 auto;min-width:0}
+.muted{color:var(--muted);font-size:13px}.code{font-family:var(--mono);font-weight:600;white-space:nowrap}
+.chip{display:inline-block;font-size:12px;font-weight:700;padding:3px 8px;border-radius:6px;white-space:nowrap}
+.c-at{background:var(--atsoft);color:var(--at)}.c-ex{background:var(--exsoft);color:var(--ex)}.c-ne{background:var(--nesoft);color:var(--ne)}.c-gr{background:#ECEEF1;color:#3D4450}.c-bl{background:var(--psoft);color:var(--primary)}
+.btn{min-height:40px;padding:0 16px;border-radius:9px;border:0;background:var(--primary);color:#fff;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn.ok{background:var(--at)}.btn.g{background:#fff;color:var(--ink);border:1px solid var(--line2)}.btn.r{background:#fff;color:var(--ne);border:1px solid var(--ne)}
+.btn.s{min-height:32px;padding:0 10px;font-size:13px}.btn:disabled{opacity:.5;cursor:default}
+.in{min-height:40px;border:1px solid var(--line2);border-radius:9px;padding:7px 11px;background:#fff;width:100%}
+.ofs{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+.of{border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px;background:#FBFCFD}
+.of.pref{border:2px solid var(--primary);background:#F5F9FE}.of.aut{border:2px solid var(--at);background:#F3FAF5}.of.rech{opacity:.65}
+.of .v{font-size:24px;font-weight:700;font-family:var(--mono)}
+.pills{display:flex;gap:8px;flex-wrap:wrap}.pills button{height:34px;padding:0 14px;border-radius:999px;border:1px solid var(--line2);background:#fff;font-size:13px;cursor:pointer}
+.pills button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:14px}th{text-align:left;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;background:#F7F8FA;padding:9px 12px;border-bottom:1px solid var(--line)}
+td{padding:9px 12px;border-bottom:1px solid #ECEEF1;vertical-align:top}.scroll{overflow:auto}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}.kpi{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:3px}
+.kpi span{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}.kpi b{font-size:26px}
+.note{border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.45}.n-b{background:var(--psoft);color:var(--primary)}.n-r{background:var(--nesoft);color:var(--ne)}.n-g{background:#ECEEF1;color:#3D4450}
+.modal{position:fixed;inset:0;background:rgba(22,25,29,.5);display:flex;align-items:center;justify-content:center;z-index:20;padding:20px}
+.modal>div{background:#fff;border-radius:14px;padding:18px;width:min(1100px,100%);height:min(90vh,900px);display:flex;flex-direction:column;gap:10px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 16px;border-radius:10px;z-index:30;font-size:14px;display:flex;gap:14px;align-items:center}
+.toast button{background:none;border:0;color:#9EC3F2;font-weight:700;cursor:pointer}
+.spin{width:28px;height:28px;border:3px solid var(--line);border-top-color:var(--primary);border-radius:50%;animation:s .9s linear infinite;margin:60px auto}
+@keyframes s{to{transform:rotate(360deg)}}.hidden{display:none!important}
+.hb{display:grid;grid-template-columns:38% 1fr 120px;gap:10px;align-items:center;font-size:13px;margin:4px 0}.hb i{display:block;height:12px;border-radius:3px;background:var(--primary)}
+@media (max-width:700px){.top,.tabs,main{padding-left:16px;padding-right:16px}}
+</style>
+</head>
+<body>
+<div class="top"><b>DEJAMU · APROBACIONES DE COMPRA</b><span id="vers" style="font-size:11px;color:#AEB5BF"></span><div class="r"><span id="usr"></span><button id="salir" type="button">Salir</button></div></div>
+<nav class="tabs hidden" id="tabs" role="tablist">
+  <button role="tab" data-t="pend" type="button">Por autorizar<span class="n" id="npend">0</span></button>
+  <button role="tab" data-t="aut" type="button">Autorizadas</button><button role="tab" data-t="rech" type="button">Rechazadas</button>
+  <button role="tab" data-t="hist" type="button">Historial</button><button role="tab" data-t="ind" type="button">Indicadores</button>
+</nav>
+<main id="app" aria-live="polite"></main>
+<div id="toast" class="toast hidden" role="status"></div>
+
+<script>
+const VERSION_PAGINA = 'v1.00001';   // consecutivo de entrega (página de aprobaciones)
+const API_URL = 'https://script.google.com/macros/s/AKfycbyHE0Y-nP19PfPFndNkxlsy8lmdYzcicBL4AcV4sVCK4BkGTwHbHizoDLlCwUZM7qVG/exec';
+const CLIENT_ID = '22939874565-e53j3p3oar2l9tqtcbhtn8o6lecbsmq9.apps.googleusercontent.com';
+const app = document.getElementById('app');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const S = { token: null, tec: null, filas: [], tab: 'pend', q: '', hf: 'todas', periodo: 'anio' };
+const fmtN = n => Number(n || 0).toLocaleString('es-CO');
+const $$ = n => '$ ' + fmtN(Math.round(+n || 0));
+const fFecha = v => { if (!v) return ''; const d = new Date(v.length === 10 ? v + 'T12:00' : v); return isNaN(d) ? String(v) : d.toLocaleDateString('es-CO') + (String(v).length > 10 ? ' ' + d.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) : ''); };
+const dias = (a, b) => Math.max(0, Math.floor(((b ? new Date(b) : new Date()) - new Date(a)) / 864e5));
+function toast(m, accion) { const t = document.getElementById('toast'); t.innerHTML = esc(m) + (accion ? ` <button type="button" id="tacc">${esc(accion.t)}</button>` : ''); t.classList.remove('hidden');
+  if (accion) document.getElementById('tacc').onclick = () => { t.classList.add('hidden'); accion.fn(); };
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), accion ? 8000 : 4000); }
+function cargando(m) { app.innerHTML = `<div class="spin" aria-hidden="true"></div><p class="muted" style="text-align:center">${esc(m || 'Cargando…')}</p>`; }
+
+/* ---------- Sesión ---------- */
+function jwtExp(t) { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000; } catch (e) { return 0; } }
+function salir() { try { localStorage.removeItem('mtto_t'); } catch (e) {} if (window.google && google.accounts) google.accounts.id.disableAutoSelect(); location.reload(); }
+document.getElementById('salir').onclick = salir;
+function vistaLogin(msg) {
+  document.getElementById('tabs').classList.add('hidden');
+  app.innerHTML = `<div class="card pad col" style="max-width:440px;margin:60px auto;align-items:center;text-align:center">
+    <b style="font-size:18px">Aprobaciones de compra</b><span class="muted">Gerencia y subgerencia.</span>
+    ${msg ? `<div class="note n-r">${esc(msg)}</div>` : ''}<div id="gbtn"></div></div>`;
+  const p = () => { if (!(window.google && google.accounts && google.accounts.id)) return setTimeout(p, 200);
+    google.accounts.id.initialize({ client_id: CLIENT_ID, auto_select: true, callback: r => { S.token = r.credential; try { localStorage.setItem('mtto_t', r.credential); } catch (e) {} iniciar(); } });
+    google.accounts.id.renderButton(document.getElementById('gbtn'), { theme: 'outline', size: 'large', text: 'continue_with', locale: 'es' }); };
+  p();
+}
+async function api(accion, datos) {
+  const body = JSON.stringify(Object.assign({ accion, idToken: S.token }, datos || {}));
+  let res;
+  for (let i = 0; i < 2; i++) {
+    const ctl = new AbortController(), tmo = setTimeout(() => ctl.abort(), 90000);
+    try { res = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, signal: ctl.signal }); break; }
+    catch (e) { if (i === 1) throw new Error('No se pudo conectar con el servidor.'); await new Promise(r => setTimeout(r, 1500)); }
+    finally { clearTimeout(tmo); }
+  }
+  const j = await res.json();
+  if (!j.ok) {
+    if (j.code === 'NO_AUTORIZADO') { if (!/no está autorizada/.test(j.error)) try { localStorage.removeItem('mtto_t'); } catch (e) {} vistaLogin(j.error); throw Object.assign(new Error(j.error), { manejado: true }); }
+    throw Object.assign(new Error(j.error || 'Error del servidor'), { code: j.code });
+  }
+  return j;
+}
+const fallo = e => { if (!e.manejado) toast(e.message); };
+async function iniciar() {
+  cargando('Verificando acceso…');
+  try {
+    const ses = await api('sesion'); S.tec = ses.tecnico; const v = ses.versiones || {};
+    document.getElementById('vers').textContent = 'Página ' + VERSION_PAGINA + ' · Compras ' + (v.compras || 'sin versión') + ' · Backend ' + (v.backend || 'sin versión');
+    document.getElementById('usr').textContent = S.tec.nombre + ' · ' + S.tec.rol;
+    document.getElementById('tabs').classList.remove('hidden');
+    document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { S.tab = b.dataset.t; pintar(); });
+    await recargar();
+  } catch (e) { if (!e.manejado) app.innerHTML = `<div class="note n-r">${esc(e.message)}</div>`; }
+}
+async function recargar(silencioso) {
+  if (!silencioso) cargando('Cargando solicitudes…');
+  try { const r = await api('c_listar'); S.filas = r.filas; S.puedeAprobar = r.puedeAprobar; pintar(); }
+  catch (e) { if (!e.manejado) app.innerHTML = `<div class="note n-r">${esc(e.message)}</div>`; }
+}
+
+/* ---------- Datos ---------- */
+function grupos() {
+  const g = {};
+  S.filas.forEach(f => (g[f.grupoId || f.id] = g[f.grupoId || f.id] || []).push(f));
+  return Object.keys(g).map(k => { const of = g[k].sort((a, b) => (b.recomendado - a.recomendado) || (+a.valor - +b.valor)), aut = of.find(o => o.vobo);
+    const base = aut || of.find(o => o.recomendado) || of[0];
+    const estado = aut ? (aut.cerrada ? 'cerrada' : 'porCerrar') : of.every(o => o.rechazado) ? 'rechazada' : 'pend';
+    const decision = of.filter(o => o.voboFecha || o.decidioFecha).map(o => o.decidioFecha || o.voboFecha).sort().pop() || '';
+    return { id: k, of, aut, base, estado, decision, quien: (aut || of.find(o => o.decidioNombre) || {}).decidioNombre || '' }; })
+    .sort((a, b) => String(a.base.fecha).localeCompare(String(b.base.fecha)));
+}
+const coincide = g => { const q = S.q.trim().toLowerCase(); return !q || g.of.some(o => [o.proyecto, o.proveedor, o.concepto, o.quienSolicita, o.categoria, o.numeroOC].join(' ').toLowerCase().includes(q)); };
+
+/* ---------- Vistas ---------- */
+function pintar() {
+  const GR = grupos();
+  document.getElementById('npend').textContent = GR.filter(g => g.estado === 'pend').length;
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.t === S.tab));
+  const buscador = `<div class="row" style="flex-wrap:wrap;justify-content:space-between"><input class="in" id="q" placeholder="Buscar por proyecto, proveedor, concepto o n.° de OC (incluye solicitudes pasadas y rechazadas)" value="${esc(S.q)}" style="max-width:560px" aria-label="Buscar">
+    <button class="btn g s" type="button" id="rec">Actualizar</button></div>`;
+  let html = '';
+  if (S.tab === 'pend') { const L = GR.filter(g => g.estado === 'pend' && coincide(g));
+    html = L.map(tarjetaPend).join('') || '<div class="note n-g">No hay solicitudes por autorizar. 👍</div>'; }
+  else if (S.tab === 'aut') { const L = GR.filter(g => g.aut && coincide(g)).reverse();
+    html = L.map(tarjetaAut).join('') || '<div class="note n-g">Sin compras autorizadas.</div>'; }
+  else if (S.tab === 'rech') { const L = GR.filter(g => g.estado === 'rechazada' && coincide(g)).reverse();
+    html = L.map(tarjetaPend).join('') || '<div class="note n-g">Sin solicitudes rechazadas.</div>'; }
+  else if (S.tab === 'hist') html = vistaHist(GR);
+  else html = vistaInd(GR);
+  app.innerHTML = `<div class="col">${S.tab === 'ind' ? '' : buscador}${html}</div>`;
+  const q = document.getElementById('q');
+  if (q) q.oninput = () => { S.q = q.value; clearTimeout(q.t); q.t = setTimeout(() => { pintar(); const n = document.getElementById('q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 300); };
+  const rec = document.getElementById('rec'); if (rec) rec.onclick = () => recargar();
+  app.querySelectorAll('[data-aut]').forEach(b => b.onclick = () => decidir(b.dataset.aut, 'AUTORIZAR'));
+  app.querySelectorAll('[data-rech]').forEach(b => b.onclick = () => { if (confirm('¿Rechazar la solicitud completa (todas sus ofertas)?')) decidir(b.dataset.rech, 'RECHAZAR'); });
+  app.querySelectorAll('[data-quitar]').forEach(b => b.onclick = () => { if (confirm('¿Quitar el VoBo de esta compra? Volverá a «Por autorizar».')) decidir(b.dataset.quitar, 'QUITAR'); });
+  app.querySelectorAll('[data-com]').forEach(b => b.onclick = async () => { const t = document.getElementById('tc' + b.dataset.com);
+    b.disabled = true; try { await api('c_comentar', { id: b.dataset.com, comentario: t.value.trim() }); toast('Comentario guardado'); await recargar(true); } catch (e) { fallo(e); b.disabled = false; } });
+  app.querySelectorAll('[data-ver]').forEach(a => a.onclick = ev => { ev.preventDefault(); verArchivo(a.dataset.ver, a.dataset.t); });
+  app.querySelectorAll('[data-hf]').forEach(b => b.onclick = () => { S.hf = b.dataset.hf; pintar(); });
+  app.querySelectorAll('[data-per]').forEach(b => b.onclick = () => { S.periodo = b.dataset.per; pintar(); });
+}
+function lineasTabla(o) {
+  if (!o.lineas || !o.lineas.length) return '';
+  return `<details><summary class="muted" style="cursor:pointer">${o.lineas.length} línea(s) de detalle</summary><div class="scroll" style="max-height:220px"><table><tr><th>Descripción</th><th>Cant.</th><th>V. unit.</th><th>Total</th></tr>
+    ${o.lineas.map(l => `<tr><td>${esc(l.desc)}${l.marca ? '<div class="muted" style="font-size:11px">' + esc(l.marca) + '</div>' : ''}</td><td>${fmtN(l.cant)} ${esc(l.unidad)}</td><td>${$$(l.vu)}</td><td>${$$(l.total)}</td></tr>`).join('')}</table></div></details>`;
+}
+function tarjetaPend(g) {
+  const b = g.base, min = Math.min(...g.of.map(o => +o.valor || Infinity)), esp = dias(b.fecha);
+  return `<section class="card" aria-label="${esc(b.proyecto)}"><div class="pad row" style="justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid var(--line)">
+      <div class="col" style="gap:3px"><b style="font-size:18px">${esc(b.proyecto)}</b>
+        <span class="muted">${esc(b.categoria || 'Sin categoría')} · solicita ${esc(b.quienSolicita || '—')} · ${esc(fFecha(b.fecha))}${b.fechaInstalacion ? ' · instalación estimada ' + esc(fFecha(b.fechaInstalacion)) : ''}</span></div>
+      <span class="chip ${esp > 2 ? 'c-ne' : 'c-ex'}">${esp === 0 ? 'Hoy' : esp + ' día(s) esperando'}</span></div>
+    <div class="pad col">
+      ${b.concepto || b.justificacion ? `<div>${b.concepto ? '<b>' + esc(b.concepto) + '</b><br>' : ''}<span class="muted" style="font-size:14px">${esc(b.justificacion || '')}</span></div>` : ''}
+      <div class="ofs">${g.of.map(o => `<div class="of ${o.vobo ? 'aut' : o.rechazado && g.estado !== 'rechazada' ? 'rech' : o.recomendado ? 'pref' : ''}">
+        <div class="row" style="justify-content:space-between"><b>${esc(o.proveedor)}</b>${o.recomendado ? '<span class="chip c-bl">★ Preferida por planta</span>' : ''}</div>
+        <span class="v">${$$(o.valor)}</span>
+        <span class="muted">${g.of.length > 1 ? (+o.valor === min ? 'Oferta más baja' : '+' + $$(+o.valor - min) + ' frente a la más baja') : 'Oferta única'}</span>
+        ${o.cotizacion ? `<a href="${esc(o.cotizacion)}" data-ver="${esc(o.cotizacion)}" data-t="Cotización · ${esc(o.proveedor)}">Ver cotización</a>` : '<span class="muted">Sin archivo de cotización</span>'}
+        ${lineasTabla(o)}
+        <button class="btn ok" type="button" data-aut="${esc(o.id)}" style="margin-top:auto">Autorizar esta oferta</button></div>`).join('')}</div>
+      <div class="row" style="align-items:flex-end;flex-wrap:wrap"><div class="grow"><label class="muted" for="tc${esc(b.id)}">Comentario para planta (opcional)</label>
+        <textarea class="in" id="tc${esc(b.id)}" rows="2">${esc(b.comentarioGerencia || '')}</textarea></div>
+        <button class="btn g" type="button" data-com="${esc(b.id)}">Guardar comentario</button>
+        ${g.estado !== 'rechazada' ? `<button class="btn r" type="button" data-rech="${esc(b.id)}">Rechazar solicitud</button>` : ''}</div>
+      ${historialHtml(g)}</div></section>`;
+}
+function historialHtml(g) {
+  const h = g.of.filter(o => o.historialVobo).map(o => `<b>${esc(o.proveedor)}</b>\n${esc(o.historialVobo)}`).join('\n');
+  return h ? `<details><summary class="muted" style="cursor:pointer">Historial de decisiones</summary><pre style="font-family:var(--sans);font-size:12px;white-space:pre-wrap;margin:6px 0 0">${h}</pre></details>` : '';
+}
+function etapas(o) {
+  const e = (ok, t, sub) => `<span class="chip ${ok ? 'c-at' : 'c-gr'}">${ok ? '✓' : '○'} ${t}</span>${sub ? ' <span class="muted" style="font-size:12px">' + sub + '</span>' : ''}`;
+  return `${e(!!o.oc, 'OC', o.numeroOC ? esc(o.numeroOC) : '')} ${e(!!o.soportePago, 'Pago', o.fechaPago ? esc(fFecha(o.fechaPago)) : '')} ${e(!!o.fechaRecepcion, 'Recibido', o.fechaRecepcion ? esc(fFecha(o.fechaRecepcion)) : '')}`;
+}
+function tarjetaAut(g) {
+  const o = g.aut, otras = g.of.filter(x => x !== o);
+  return `<section class="card"><div class="pad row" style="justify-content:space-between;flex-wrap:wrap">
+      <div class="col" style="gap:3px"><b style="font-size:17px">${esc(o.proyecto)}</b>
+        <span class="muted">${esc(o.categoria || 'Sin categoría')} · <b>${esc(o.proveedor)}</b> · <span class="code">${$$(o.valor)}</span>${otras.length ? ' · ' + otras.length + ' oferta(s) descartada(s)' : ''}</span>
+        <span class="muted">VoBo ${esc(fFecha(o.voboFecha))}${o.decidioNombre ? ' · ' + esc(o.decidioNombre) + (o.decidioRol ? ' (' + esc(o.decidioRol.toLowerCase()) + ')' : '') : ''}</span>
+        <div>${etapas(o)}</div></div>
+      <div class="col" style="gap:6px;align-items:flex-end"><span class="chip ${o.cerrada ? 'c-at' : 'c-bl'}">${o.cerrada ? 'Cerrada' : 'Por cerrar'}</span>
+        ${o.cotizacion ? `<a href="${esc(o.cotizacion)}" data-ver="${esc(o.cotizacion)}" data-t="Cotización · ${esc(o.proveedor)}">Cotización</a>` : ''}
+        ${o.oc ? `<a href="${esc(o.oc)}" data-ver="${esc(o.oc)}" data-t="Orden de compra">Orden de compra</a>` : ''}
+        ${o.soportePago ? `<a href="${esc(o.soportePago)}" data-ver="${esc(o.soportePago)}" data-t="Soporte de pago">Soporte de pago</a>` : ''}
+        ${!o.cerrada ? `<button class="btn r s" type="button" data-quitar="${esc(o.id)}">Quitar VoBo</button>` : ''}</div></div>
+    ${o.comentarioGerencia ? `<div class="pad" style="padding-top:0"><div class="note n-b">💬 ${esc(o.comentarioGerencia)}</div></div>` : ''}
+    <div class="pad" style="padding-top:0">${historialHtml(g)}</div></section>`;
+}
+function vistaHist(GR) {
+  const F = { todas: 'Todas', pend: 'Por autorizar', porCerrar: 'Por cerrar', cerrada: 'Cerradas', rechazada: 'Rechazadas' };
+  const L = GR.filter(g => (S.hf === 'todas' || g.estado === S.hf) && coincide(g)).reverse();
+  const CH = { pend: ['c-ex', 'Por autorizar'], porCerrar: ['c-bl', 'Por cerrar'], cerrada: ['c-at', 'Cerrada'], rechazada: ['c-ne', 'Rechazada'] };
+  return `<div class="pills" role="group" aria-label="Estado">${Object.keys(F).map(k => `<button type="button" data-hf="${k}" aria-pressed="${S.hf === k}">${F[k]} · ${GR.filter(g => k === 'todas' || g.estado === k).length}</button>`).join('')}</div>
+    <div class="card scroll"><table><thead><tr><th>Solicitud</th><th>Proyecto</th><th>Proveedor elegido</th><th>Valor</th><th>Estado</th><th>Decisión</th><th>OC · Pago · Recibido</th><th></th></tr></thead><tbody>
+    ${L.map(g => { const o = g.aut || g.base; return `<tr><td>${esc(fFecha(g.base.fecha))}</td><td><b>${esc(g.base.proyecto)}</b><div class="muted" style="font-size:12px">${esc(g.base.categoria || '')} · ${g.of.length} oferta(s)</div></td>
+      <td>${g.aut ? esc(o.proveedor) : '<span class="muted">—</span>'}</td><td class="code">${$$(o.valor)}</td><td><span class="chip ${CH[g.estado][0]}">${CH[g.estado][1]}</span></td>
+      <td style="font-size:13px">${g.decision ? esc(fFecha(g.decision)) + (g.quien ? '<br><span class="muted">' + esc(g.quien) + '</span>' : '') : '<span class="muted">—</span>'}</td>
+      <td>${g.aut ? etapas(g.aut) : ''}</td>
+      <td style="white-space:nowrap">${g.estado === 'porCerrar' ? `<button class="btn r s" type="button" data-quitar="${esc(g.aut.id)}">Quitar VoBo</button>`
+        : g.estado === 'rechazada' || g.estado === 'pend' ? (g.of.length === 1 ? `<button class="btn ok s" type="button" data-aut="${esc(g.of[0].id)}">Autorizar</button>` : `<button class="btn g s" type="button" onclick="S.tab='${g.estado === 'pend' ? 'pend' : 'rech'}';S.q=${esc(JSON.stringify(g.base.proyecto))};pintar()">Ver ofertas</button>`) : ''}</td></tr>`; }).join('')
+      || '<tr><td colspan="8" class="muted">Sin resultados.</td></tr>'}</tbody></table></div>`;
+}
+function vistaInd(GR) {
+  const hoy = new Date(), desde = S.periodo === 'mes' ? new Date(hoy.getFullYear(), hoy.getMonth(), 1) : S.periodo === 'anio' ? new Date(hoy.getFullYear(), 0, 1) : new Date(2000, 0, 1);
+  const aut = GR.filter(g => g.aut && new Date(g.aut.voboFecha) >= desde).map(g => g.aut);
+  const total = aut.reduce((a, o) => a + (+o.valor || 0), 0);
+  const prov = {}, cat = {}; aut.forEach(o => { prov[o.proveedor] = (prov[o.proveedor] || 0) + (+o.valor || 0); const c = o.categoria || 'Sin categoría'; cat[c] = (cat[c] || 0) + (+o.valor || 0); });
+  const top = Object.keys(prov).sort((a, b) => prov[b] - prov[a]);
+  const resp = GR.filter(g => g.aut && g.aut.voboFecha && new Date(g.aut.voboFecha) >= desde).map(g => dias(g.base.fecha, g.aut.voboFecha));
+  const ciclo = aut.filter(o => o.fechaRecepcion).map(o => dias(o.fecha, o.fechaRecepcion));
+  const prom = a => a.length ? Math.round(10 * a.reduce((x, y) => x + y, 0) / a.length) / 10 : null;
+  const rech = GR.filter(g => g.estado === 'rechazada' && new Date(g.base.fecha) >= desde).length;
+  const barras = (obj, keys) => { const mx = Math.max(1, ...keys.map(k => obj[k])); return keys.map(k => `<div class="hb"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(k)}">${esc(k)}</span><span style="background:#EEF1F5;border-radius:3px"><i style="width:${(100 * obj[k] / mx).toFixed(1)}%"></i></span><b class="code" style="text-align:right;font-size:12px">${$$(obj[k])}</b></div>`).join('') || '<span class="muted">Sin datos</span>'; };
+  return `<div class="pills" role="group" aria-label="Periodo">${[['mes', 'Este mes'], ['anio', 'Este año'], ['todo', 'Todo el historial']].map(([k, t]) => `<button type="button" data-per="${k}" aria-pressed="${S.periodo === k}">${t}</button>`).join('')}</div>
+    <div class="kpis"><div class="kpi"><span>Valor total autorizado</span><b class="code">${$$(total)}</b><small class="muted">${aut.length} compra(s) con VoBo</small></div>
+      <div class="kpi"><span>Proveedor con mayor asignación</span><b style="font-size:19px">${top[0] ? esc(top[0]) : '—'}</b><small class="muted">${top[0] ? $$(prov[top[0]]) + ' · ' + Math.round(100 * prov[top[0]] / (total || 1)) + ' % del total' : ''}</small></div>
+      <div class="kpi"><span>Respuesta de gerencia</span><b>${prom(resp) == null ? '—' : prom(resp) + ' d'}</b><small class="muted">promedio de solicitud a VoBo</small></div>
+      <div class="kpi"><span>Ciclo de compra</span><b>${prom(ciclo) == null ? '—' : prom(ciclo) + ' d'}</b><small class="muted">solicitud a recepción · ${ciclo.length} recibidas</small></div>
+      <div class="kpi"><span>Pendientes hoy</span><b style="color:var(--ex)">${GR.filter(g => g.estado === 'pend').length}</b><small class="muted">${GR.filter(g => g.estado === 'porCerrar').length} autorizadas por cerrar · ${rech} rechazadas en el periodo</small></div></div>
+    <div class="row" style="align-items:flex-start;flex-wrap:wrap;gap:16px"><div class="card pad grow" style="min-width:320px"><b>Valor autorizado por categoría</b>${barras(cat, Object.keys(cat).sort())}</div>
+      <div class="card pad grow" style="min-width:320px"><b>Proveedores con mayor asignación</b>${barras(prov, top.slice(0, 8))}</div></div>`;
+}
+async function decidir(id, decision, confirmar) {
+  const btns = app.querySelectorAll('button'); btns.forEach(b => b.disabled = true);
+  try {
+    await api('c_decidir', { id, decision, confirmar: !!confirmar });
+    const o = S.filas.find(f => f.id === id) || {};
+    await recargar(true);
+    if (decision === 'AUTORIZAR') toast('Autorizada: ' + o.proveedor + ' · ' + $$(o.valor), { t: 'Deshacer', fn: () => decidir(id, 'QUITAR', true) });
+    else toast(decision === 'RECHAZAR' ? 'Solicitud rechazada' : 'VoBo retirado');
+  } catch (e) {
+    btns.forEach(b => b.disabled = false);
+    if (e.code === 'CONFIRMAR') { if (confirm(e.message)) return decidir(id, decision, true); return; }
+    fallo(e);
+  }
+}
+async function verArchivo(url, titulo) {
+  const m = document.createElement('div'); m.className = 'modal';
+  m.innerHTML = `<div role="dialog" aria-modal="true" aria-label="${esc(titulo)}"><div class="row" style="justify-content:space-between"><b>${esc(titulo)}</b>
+    <span class="row"><a href="${esc(url)}" target="_blank" rel="noopener">Abrir en Drive</a><button class="btn g s" type="button" id="vc">Cerrar</button></span></div>
+    <div id="vb" class="grow" style="display:flex;align-items:center;justify-content:center;background:#F3F4F6;border-radius:10px;overflow:auto"><div class="spin"></div></div></div>`;
+  document.body.appendChild(m);
+  const cerrar = () => { m.remove(); document.removeEventListener('keydown', k); }, k = e => { if (e.key === 'Escape') cerrar(); };
+  document.addEventListener('keydown', k); m.querySelector('#vc').onclick = cerrar; m.onclick = e => { if (e.target === m) cerrar(); };
+  try {
+    const r = await api('c_archivo', { url });
+    const bin = atob(r.base64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const src = URL.createObjectURL(new Blob([u8], { type: r.mime }));
+    m.querySelector('#vb').innerHTML = /^image\//.test(r.mime) ? `<img src="${src}" alt="${esc(titulo)}" style="max-width:100%">` : `<iframe src="${src}" title="${esc(titulo)}" style="width:100%;height:100%;border:0"></iframe>`;
+  } catch (e) { m.querySelector('#vb').innerHTML = `<div class="note n-r">${esc(e.message)} · usa «Abrir en Drive».</div>`; }
+}
+(function () { try { const t = localStorage.getItem('mtto_t'); if (t && jwtExp(t) > Date.now() + 60000) { S.token = t; return iniciar(); } } catch (e) {} vistaLogin(); })();
+</script>
+</body>
+</html>
