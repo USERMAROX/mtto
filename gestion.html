@@ -77,7 +77,7 @@ td{padding:9px 12px;border-bottom:1px solid #ECEEF1;vertical-align:middle}tr.cli
 <div id="toast" class="toast hidden" role="status"></div>
 
 <script>
-const VERSION_PAGINA = 'v1.00005';   // consecutivo de entrega (página de gestión)
+const VERSION_PAGINA = 'v1.00007';   // consecutivo de entrega (página de gestión)
 const API_URL = 'https://script.google.com/macros/s/AKfycbyHE0Y-nP19PfPFndNkxlsy8lmdYzcicBL4AcV4sVCK4BkGTwHbHizoDLlCwUZM7qVG/exec';
 const CLIENT_ID = '22939874565-e53j3p3oar2l9tqtcbhtn8o6lecbsmq9.apps.googleusercontent.com';
 const app = document.getElementById('app');
@@ -624,7 +624,7 @@ const IND_DEF = [
   ['N2.1', 'N1.1', 'Actividades preventivas no ejecutadas frente a las programadas', 'nePct', '%', 0.1, 'min', 'Promedio', (D, x) => x.fr(x.T.NE, x.T.prog)],
   ['N2.2', 'N1.1', 'Oportunidad (ejecutadas dentro de su quincena)', 'oport', '%', 0.85, 'max', 'Promedio', (D, x) => x.fr(x.T.AT, x.T.prog)],
   ['N2.3', 'N1.1', 'Cumplimiento en equipos críticos C1/C2', 'crit', '%', 0.95, 'max', 'Promedio', (D, x) => x.fr(x.cr.h, x.cr.p)],
-  ['N2.4', 'N1.1', 'Técnicos asignados que alcanzan la meta de cumplimiento', '', '%', null, 'max', '', (D, x) => x.tecMeta],
+  ['N2.4', 'N1.1', 'Técnicos asignados que alcanzan la meta de cumplimiento', 'tecMeta', '%', null, 'max', 'Promedio', (D, x) => x.tecMeta],
   ['N2.5', 'N1.1', 'Remanente de tareas por subsanar (al cierre)', 'remanente', 'n', 20, 'min', 'Promedio', D => D.backlog],
   ['N2.6', 'N1.1', 'No ejecutadas justificadas por los técnicos (JU)', 'ju', 'n', null, 'min', 'Suma', (D, x) => x.T.JU],
   ['N1.2', '', 'Correctivos frente a preventivos registrados', 'corrPrev', '%', 0.05, 'min', 'Promedio', (D, x) => x.fr(x.F.correctivos, x.F.preventivos)],
@@ -668,9 +668,17 @@ function estadoInd(v, meta, sentido) {
 const COL_EST = { ok: '#1B5E34', alerta: '#C77700', mal: '#8E1F1F', info: '#3D4450', sd: '#8A929C' };
 const CHIP_EST = { ok: 'c-at', alerta: 'c-ex', mal: 'c-ne', info: 'c-gr', sd: 'c-gr' };
 const TXT_EST = { ok: 'En meta', alerta: 'Cerca', mal: 'Fuera de meta', info: 'Seguimiento', sd: 'Sin dato' };
+/** Series que dependen de las metas (se calculan en el navegador): N2.4 % de técnicos que alcanzan la meta de N1.1 cada mes */
+function prepararSeries(P, metas) {
+  if (!P || !P.tecMes) return P;
+  const m = metas['N1.1'] == null ? 0.9 : metas['N1.1'];
+  P.filas.tecMeta = P.tecMes.map(o => { const ks = Object.keys(o || {}).filter(k => k !== 'SIN ASIGNAR' && o[k][0]);
+    return ks.length ? Math.round(10000 * ks.filter(k => o[k][1] / o[k][0] >= m).length / ks.length) / 10000 : null; });
+  return P;
+}
 /** Calcula todos los indicadores del periodo y su serie mensual a partir de la respuesta de g_indicadores. */
 function valoresInd(D, metas) {
-  const C = D.cumplimiento, F = D.fallas, P = D.plantilla || { meses: [], filas: {} };
+  const C = D.cumplimiento, F = D.fallas, P = prepararSeries(D.plantilla || { meses: [], filas: {} }, metas);
   const fr = (a, b) => b ? a / b : null;
   const serie = k => (P.filas[k] || []);
   const cr = ['C1', 'C2'].reduce((a, k) => { const x = C.porClase[k] || {}; a.p += x.prog || 0; a.h += (x.AT || 0) + (x.EX || 0); return a; }, { p: 0, h: 0 });
@@ -788,6 +796,7 @@ async function calcInd() {
     <b style="font-size:20px;margin-top:8px">Detalle del periodo</b>
     <b style="font-size:18px">A · Cumplimiento del plan <span class="muted">(${esc(D.periodo.desde)} a ${esc(D.periodo.hasta)} · quincenales: 2 por mes; mensuales: 1 por mes, cumplida en cualquiera de sus dos quincenas)</span></b>
     ${T.prog === 0 ? '<div class="note n-o">No hay actividades quincenales o mensuales activas en el periodo elegido.</div>' : ''}
+    ${(D.cumplimiento.quincenasConMatriz || []).length ? `<div class="note n-b">Regla uniforme con «Avance de técnicos»: en ${D.cumplimiento.quincenasConMatriz.length === 1 ? 'la quincena ' + esc(D.cumplimiento.quincenasConMatriz[0]) : 'las quincenas ' + esc(D.cumplimiento.quincenasConMatriz[0]) + ' a ' + esc(D.cumplimiento.quincenasConMatriz[D.cumplimiento.quincenasConMatriz.length - 1])} manda la programación de la matriz PLAN; antes, la regla de frecuencias. ${fmtN(D.cumplimiento.sinProgramar || 0)} tarea(s) del plan no estaban programadas en la matriz y no se evalúan.${IND.alcance === 'EQUIPOS' ? ' El avance de técnicos incluye áreas: para comparar cifra a cifra elige el alcance «Equipos y áreas».' : ''}</div>` : ''}
     <div class="kpis"><div class="kpi"><span>Cumplimiento</span><b>${pct(T.AT + T.EX, T.prog)} %</b><span class="muted">(AT + EX) / programadas · ${T.prog} programadas</span></div>
       <div class="kpi"><span>Oportunidad</span><b>${pct(T.AT, T.prog)} %</b><span class="muted">a tiempo / programadas</span></div>
       <div class="kpi"><span>No ejecutadas</span><b style="color:var(--ne)">${T.NE}</b><span class="muted">NE · ${T.JU} justificadas (JU)</span></div>
@@ -1332,6 +1341,7 @@ ${D.compras ? ficha('N1.5 · N2.17|Compras autorizadas y ejecución del presupue
 <div class="ficha" style="font-size:11px;line-height:1.5"><ul style="margin:0;padding-left:18px">
 <li>Fuentes: registros del sistema de mantenimiento (app con QR), Hoja 1 y formulario anteriores, plan de mantenimiento, asignación de equipos y evaluación de criticidad.</li>
 <li>Una tarea preventiva cuenta como ejecutada si existe un registro con su código (N.° de actividad + equipo + quincena + año). Los registros duplicados cuentan una sola vez.</li>
+<li>Qué se considera programado: desde que la matriz de programación (PLAN) tiene cargada una quincena${(C.quincenasConMatriz || []).length ? ' (' + e(C.quincenasConMatriz[0]) + ' en adelante)' : ''}, se evalúa solo lo programado en ella, igual que el avance que ve cada técnico; en las quincenas anteriores, las quincenales cuentan dos veces al mes y las mensuales una vez (en cualquiera de sus dos quincenas).</li>
 <li>Se evalúan solo equipos activos y no se cuentan los meses anteriores a su instalación.</li>
 <li>Los tiempos de los registros históricos se reportaban en rangos; el MTTR y las horas-hombre de esos meses son aproximados.</li>
 <li>Parte de los registros de febrero a octubre de 2026 se recuperaron de una consolidación previa, depurando duplicados y datos inconsistentes.</li>
@@ -1343,10 +1353,14 @@ ${D.compras ? ficha('N1.5 · N2.17|Compras autorizadas y ejecución del presupue
 
 /* ---------- Plantilla de registro por área ---------- */
 // Criterios de la plantilla del área, ordenados por nivel: cada N1 seguido de sus N2 (solo los que tienen serie mensual)
-function critPlantilla() {
+function critPlantilla(P) {
   const M = metasInd(), out = [];
+  // Meses reconstruidos con históricos (sin cierre mensual guardado): se indica en el nombre del criterio
+  const rec = k => { const r = P && P.reconstruido && P.reconstruido[k === 'capacidad' ? 'tecAsig' : k]; if (!r) return '';
+    const ms = P.meses.filter((x, i) => r[i]); if (!ms.length) return '';
+    const et = x => MESN[+x.split('-')[1] - 1].toLowerCase(); return ' [' + et(ms[0]) + (ms.length > 1 ? '–' + et(ms[ms.length - 1]) : '') + ' reconstruido con históricos]'; };
   IND_DEF.filter(d => !d[1]).forEach(n1 => [n1].concat(IND_DEF.filter(d => d[1] === n1[0])).filter(d => d[3]).forEach(d =>
-    out.push([d[3], d[0] + ' · ' + d[2] + (d[0] === 'N2.14' ? ' (meta: 50 % de 10 técnicos asignados × 42 h/semana)' : ''), d[0] === 'N2.15' ? 'Personas' : UNI_TXT[d[4]],
+    out.push([d[3], d[0] + ' · ' + d[2] + (d[0] === 'N2.14' ? ' (meta: 50 % de 10 técnicos asignados × 42 h/semana)' : '') + rec(d[3]), d[0] === 'N2.15' ? 'Personas' : UNI_TXT[d[4]],
       M[d[0]] == null ? '' : M[d[0]], d[6] === 'min' ? 'Menos es mejor' : 'Más es mejor', d[7]])));
   return out.concat(IND_EXTRA_PLANTILLA);
 }
@@ -1372,12 +1386,36 @@ function modalPlantilla() {
       const hasta = new Date(anio, hastaM, 0);
       const D = await api('g_indicadores', { desde: anio + '-01-01', hasta: hasta.toISOString().slice(0, 10), alcance: 'EQUIPOS' });
       b.textContent = 'Llenando…';
-      const blob = await llenarPlantilla(f, D.plantilla, anio, m.querySelector('#pr').value.trim());
+      const blob = await llenarPlantilla(f, D.plantilla, anio, m.querySelector('#pr').value.trim());   // incluye N2.4 y marcas de reconstrucción
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
       a.download = 'Registro_Mantenimiento_' + anio + '_hasta_' + MESN[hastaM - 1] + '.xlsx'; document.body.appendChild(a); a.click(); a.remove();
       m.remove(); toast('Plantilla diligenciada');
     } catch (e) { fallo(e.message ? e : { message: String(e) }); b.disabled = false; b.textContent = 'Calcular y llenar'; }
   };
+}
+/** Si hay más criterios que filas (la plantilla trae hasta la 37), copia la fila 37 con sus fórmulas y formatos hacia abajo
+ *  y extiende formatos condicionales y validaciones. */
+function ampliarFilas(s, ultima) {
+  if (ultima <= 37) return s;
+  const m = /<row r="37"[^>]*>[\s\S]*?<\/row>/.exec(s), m8 = /<row r="8"[^>]*>[\s\S]*?<\/row>/.exec(s);
+  if (!m || !m8) throw new Error('La plantilla no tiene las filas 8 y 37 esperadas');
+  // Fórmula de cada columna tomada de la fila 8 (maestra de las fórmulas compartidas)
+  const formula = {};
+  for (const c of m8[0].matchAll(/<c r="([A-Z]+)8"[^>]*?(?:\/>|>([\s\S]*?)<\/c>)/g)) { const f = /<f[^>]*>([^<]+)<\/f>/.exec(c[2] || ''); if (f) formula[c[1]] = f[1]; }
+  const reRef = (f, r) => f.replace(/(\$?)([A-Z]{1,3})8(?![0-9])/g, (x, d, col) => d + col + r);
+  let nuevas = '';
+  for (let r = 38; r <= ultima; r++) {
+    nuevas += m[0].replace(/<row r="37"/, '<row r="' + r + '"')
+      .replace(/<c r="([A-Z]+)37"([^>]*?)(\/>|>[\s\S]*?<\/c>)/g, (x, col, at, cuerpo) => {
+        if (col === 'B') return `<c r="B${r}"${at.replace(/ t="[^"]*"/, '')}><v>${r - 7}</v></c>`;
+        if (formula[col]) return `<c r="${col}${r}"${at.replace(/ t="[^"]*"/, '')} t="str"><f>${reRef(formula[col], r)}</f><v></v></c>`;
+        return `<c r="${col}${r}"${at.replace(/ t="[^"]*"/, '')}/>`; });
+  }
+  s = s.slice(0, m.index + m[0].length) + nuevas + s.slice(m.index + m[0].length);
+  // Rangos de formatos condicionales, validaciones y dimensión
+  const fin = s.indexOf('</sheetData>');
+  s = s.slice(0, fin) + s.slice(fin).replace(/([A-Z]{1,3})8:([A-Z]{1,3})37(?![0-9])/g, (x, a, b) => a + '8:' + b + ultima);
+  return s.replace(/<dimension ref="([A-Z]+\d+):([A-Z]+)37"\/>/, (x, a, b) => `<dimension ref="${a}:${b}${ultima}"/>`);
 }
 async function llenarPlantilla(file, P, anio, responsable) {
   const zip = await JSZip.loadAsync(file);
@@ -1396,7 +1434,9 @@ async function llenarPlantilla(file, P, anio, responsable) {
   const pReg = hojaPath('Registro'); let s = await zip.file(pReg).async('string');
   s = setc(s, 'C4', 'Mantenimiento'); s = setc(s, 'G4', anio); if (responsable) s = setc(s, 'J4', responsable);
   const colMes = ['H', 'J', 'L', 'N', 'P', 'R', 'T', 'V', 'X', 'Z', 'AB', 'AD'];
-  const CRIT = critPlantilla();
+  prepararSeries(P, metasInd());
+  const CRIT = critPlantilla(P);
+  s = ampliarFilas(s, 8 + CRIT.length - 1);
   CRIT.forEach(([k, nombre, uni, meta, mejor, total], i) => {
     const r = 8 + i;
     s = setc(s, 'C' + r, nombre); s = setc(s, 'D' + r, uni); s = setc(s, 'E' + r, meta); s = setc(s, 'F' + r, mejor); s = setc(s, 'G' + r, total);
