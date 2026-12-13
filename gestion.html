@@ -77,7 +77,7 @@ td{padding:9px 12px;border-bottom:1px solid #ECEEF1;vertical-align:middle}tr.cli
 <div id="toast" class="toast hidden" role="status"></div>
 
 <script>
-const VERSION_PAGINA = 'v1.00012';   // consecutivo de entrega (página de gestión)
+const VERSION_PAGINA = 'v1.00013';   // consecutivo de entrega (página de gestión)
 const API_URL = 'https://script.google.com/macros/s/AKfycbyHE0Y-nP19PfPFndNkxlsy8lmdYzcicBL4AcV4sVCK4BkGTwHbHizoDLlCwUZM7qVG/exec';
 const CLIENT_ID = '22939874565-e53j3p3oar2l9tqtcbhtn8o6lecbsmq9.apps.googleusercontent.com';
 const app = document.getElementById('app');
@@ -619,46 +619,59 @@ const IND = { desde: '', hasta: '', alcance: 'EQUIPOS', data: null };
 function barH(v, max, color) { return `<div class="bar" style="height:10px"><i style="width:${max ? Math.round(100 * v / max) : 0}%;${color ? 'background:' + color : ''}"></i></div>`; }
 /* ---------- Indicadores de primer (N1) y segundo nivel (N2) ---------- */
 // [id, padre, nombre, serie (plantilla), unidad, meta, sentido ('max' más es mejor · 'min' menos es mejor · '' informativo), total en la plantilla, cálculo del periodo]
+// [id, padre, nombre, serie, unidad, (reservado), sentido, total en plantilla, cálculo del periodo, fórmula]
+// La meta de cada indicador = promedio de los meses cerrados del año (se recalcula cada mes)
 const IND_DEF = [
-  ['N1.1', '', 'Cumplimiento del plan preventivo en equipos', 'cumpl', '%', 0.9, 'max', 'Promedio', (D, x) => x.fr(x.T.AT + x.T.EX, x.T.prog)],
-  ['N2.1', 'N1.1', 'Actividades preventivas no ejecutadas frente a las programadas', 'nePct', '%', 0.1, 'min', 'Promedio', (D, x) => x.fr(x.T.NE, x.T.prog)],
-  ['N2.2', 'N1.1', 'Oportunidad (ejecutadas dentro de su quincena)', 'oport', '%', 0.85, 'max', 'Promedio', (D, x) => x.fr(x.T.AT, x.T.prog)],
-  ['N2.3', 'N1.1', 'Cumplimiento en equipos críticos C1/C2', 'crit', '%', 0.95, 'max', 'Promedio', (D, x) => x.fr(x.cr.h, x.cr.p)],
-  ['N2.4', 'N1.1', 'Remanente de tareas por subsanar (al cierre)', 'remanente', 'n', 20, 'min', 'Promedio', D => D.backlog],
-  ['N1.2', '', 'Correctivos en equipos frente a preventivos programados en equipos', 'corrEProg', '%', 0.1, 'min', 'Promedio', (D, x) => x.ponder('corrEProg', 'progE')],
-  ['N2.5', 'N1.2', 'Correctivos en equipos críticos C1/C2', 'corrCrit', 'n', null, 'min', 'Suma', (D, x) => x.suma('corrCrit')],
-  ['N2.6', 'N1.2', 'Fallas repetidas en equipos (≤ 30 días de la anterior)', 'rein', 'n', null, 'min', 'Suma', (D, x) => x.suma('rein')],
-  ['N1.3', '', 'Correctivos en áreas frente a preventivos programados en áreas', 'corrAProg', '%', 0.1, 'min', 'Promedio', (D, x) => x.ponder('corrAProg', 'progA')],
-  ['N2.7', 'N1.3', 'Cumplimiento del plan preventivo en áreas', 'cumplA', '%', 0.9, 'max', 'Promedio', (D, x) => x.ponder('cumplA', 'progA')],
-  ['N2.8', 'N1.3', 'Intervenciones correctivas en áreas', 'corrA', 'n', null, 'min', 'Suma', (D, x) => x.F.correctivosAreas],
-  ['N1.4', '', 'Intervalo medio entre fallas MTBF (calendario, equipos)', 'mtbf', 'd', 15, 'max', 'Promedio', D => D.mtbf.global],
-  ['N2.9', 'N1.4', 'Tiempo medio de reparación MTTR', 'mttr', 'min', 90, 'min', 'Promedio', (D, x) => x.F.mttr],
-  ['N2.10', 'N1.4', 'Equipos que quedaron no operativos (al cierre)', 'noOper', 'n', null, 'min', 'Promedio', (D, x) => x.F.noOperativos.length],
-  ['N1.5', '', 'Uso de la capacidad técnica (horas registradas ÷ horas disponibles)', 'capacidad', '%', 0.5, 'max', 'Promedio', (D, x) => x.capacidad],
-  ['N2.11', 'N1.5', 'Horas preventivas sobre el total de horas en equipos', 'pcHrE', '%', 0.8, 'max', 'Promedio', (D, x) => x.ponder('pcHrE', 'horasE')],
-  ['N2.12', 'N1.5', 'Horas preventivas sobre el total de horas en áreas', 'pcHrA', '%', null, 'max', 'Promedio', (D, x) => x.ponder('pcHrA', 'horasA')],
-  ['N2.13', 'N1.5', 'Horas-hombre registradas en equipos', 'horasE', 'h', null, 'max', 'Suma', (D, x) => x.prom('horasE')],
-  ['N2.14', 'N1.5', 'Horas-hombre registradas en áreas', 'horasA', 'h', null, 'max', 'Suma', (D, x) => x.prom('horasA')],
-  ['N2.15', 'N1.5', 'Servicios ejecutados por contratistas', 'contr', 'n', null, 'min', 'Suma', D => D.contratistas.servicios],
-  ['N1.6', '', 'Ejecución del presupuesto de mantenimiento (compras autorizadas)', 'presupuesto', '%', 1, 'min', 'Promedio', (D, x) => x.presup],
-  ['N2.16', 'N1.6', 'Valor autorizado en compras', 'valorAut', '$', null, '', 'Suma', D => D.compras ? D.compras.total : null],
-  ['N2.17', 'N1.6', 'Ciclo de compra: solicitud a recepción', 'ciclo', 'd', null, 'min', 'Promedio', (D, x) => x.prom('ciclo')],
-  ['N2.18', 'N1.6', 'Inventario de repuestos (rotación y faltantes)', '', 'n', null, '', '', () => null]];
-const IND_EXTRA_PLANTILLA = [['registros', 'Registros de mantenimiento analizados', 'Unidades', '', 'Más es mejor', 'Suma'],
-  ['progEval', 'Tareas programadas evaluadas para el cumplimiento', 'Unidades', '', 'Más es mejor', 'Suma']];
+  ['N1.1', '', 'Cumplimiento del plan preventivo en equipos', 'cumpl', '%', null, 'max', 'Promedio', (D, x) => x.fr(x.T.AT + x.T.EX, x.T.prog),
+    'N.º tareas preventivas ejecutadas en equipos ÷ N.º tareas preventivas programadas en equipos × 100'],
+  ['N2.1', 'N1.1', 'Oportunidad', 'oport', '%', null, 'max', 'Promedio', (D, x) => x.fr(x.T.AT, x.T.prog),
+    'N.º tareas ejecutadas dentro de su quincena ÷ N.º tareas programadas × 100'],
+  ['N2.2', 'N1.1', 'Cumplimiento en equipos críticos C1/C2', 'crit', '%', null, 'max', 'Promedio', (D, x) => x.fr(x.cr.h, x.cr.p),
+    'N.º tareas ejecutadas en equipos C1/C2 ÷ N.º tareas programadas en equipos C1/C2 × 100'],
+  ['N2.3', 'N1.1', 'Remanente al cierre del último mes', 'remanente', 'n', null, 'min', 'Promedio', (D, x) => x.ultimo('remanente'),
+    'N.º tareas vencidas y sin ejecutar el último día del mes'],
+  ['N2.4', 'N1.1', 'Horas preventivas programadas frente a horas reportadas en equipos', 'hpE', '%', null, 'max', 'Promedio', (D, x) => x.fr(0.5 * x.suma('progE'), x.suma('horasE')),
+    '(N.º tareas preventivas programadas en equipos × 0,5 h) ÷ horas reportadas en equipos × 100'],
+  ['N1.2', '', 'Correctivos en equipos', 'corrEProg', '%', null, 'min', 'Promedio', (D, x) => x.ponder('corrEProg', 'progE'),
+    'N.º correctivos en equipos ÷ N.º tareas preventivas programadas en equipos × 100'],
+  ['N2.5', 'N1.2', 'Fallas repetidas en equipos', 'rein', 'n', null, 'min', 'Suma', (D, x) => x.prom('rein'),
+    'N.º correctivos hechos a un equipo a 30 días o menos de su correctivo anterior'],
+  ['N1.3', '', 'Correctivos en áreas', 'corrAProg', '%', null, 'min', 'Promedio', (D, x) => x.ponder('corrAProg', 'progA'),
+    'N.º correctivos en áreas ÷ N.º tareas preventivas programadas en áreas × 100'],
+  ['N2.6', 'N1.3', 'Cumplimiento del plan preventivo en áreas', 'cumplA', '%', null, 'max', 'Promedio', (D, x) => x.ponder('cumplA', 'progA'),
+    'N.º tareas preventivas ejecutadas en áreas ÷ N.º tareas preventivas programadas en áreas × 100'],
+  ['N2.7', 'N1.3', 'Intervenciones correctivas en áreas', 'corrA', 'n', null, 'min', 'Suma', (D, x) => x.prom('corrA'),
+    'N.º registros tipo correctivo en áreas (códigos A y M) en el mes'],
+  ['N2.8', 'N1.3', 'Horas preventivas programadas frente a horas reportadas en áreas', 'hpA', '%', null, 'max', 'Promedio', (D, x) => x.fr(0.5 * x.suma('progA'), x.suma('horasA')),
+    '(N.º tareas preventivas programadas en áreas × 0,5 h) ÷ horas reportadas en áreas × 100'],
+  ['N1.4', '', 'Intervalo medio entre fallas MTBF (equipos)', 'mtbf', 'd', null, 'max', 'Promedio', D => D.mtbf.global,
+    'Suma de días entre correctivos consecutivos de un mismo equipo ÷ N.º de esos intervalos'],
+  ['N2.9', 'N1.4', 'Tiempo medio de reparación MTTR', 'mttr', 'min', null, 'min', 'Promedio', (D, x) => x.F.mttr,
+    'Suma de minutos registrados en correctivos de equipos ÷ N.º correctivos con tiempo registrado'],
+  ['N2.10', 'N1.4', 'Equipos no operativos al cierre del último mes', 'noOper', 'n', null, 'min', 'Promedio', (D, x) => x.ultimo('noOper'),
+    'N.º equipos cuyo último registro hasta el fin de mes dice «no queda operativo»']];
+const IND_EXTRA_PLANTILLA = [['registros', 'Control · Registros de mantenimiento analizados', 'Unidades', 'Más es mejor', 'Suma', 'N.º registros del mes en la app y en el histórico, sin duplicados'],
+  ['progEval', 'Control · Tareas programadas evaluadas para el cumplimiento', 'Unidades', 'Más es mejor', 'Suma', 'N.º tareas preventivas programadas evaluadas en el mes']];
+const formulaInd = id => (IND_DEF.find(d => d[0] === id) || [])[9] || '';
 const UNI_TXT = { '%': '%', n: 'Casos', d: 'Días', min: 'Minutos', h: 'Horas', $: '$' };
 const indDef = id => IND_DEF.find(d => d[0] === id);
-function metasInd() {
-  let guard = {}; try { guard = JSON.parse(localStorage.getItem('mtto_metas_v3') || '{}'); } catch (e) {}
-  const o = {}; IND_DEF.forEach(d => o[d[0]] = d[0] in guard ? guard[d[0]] : d[5]); return o;
+/** Meta de cada indicador = promedio de sus valores en los meses cerrados (anteriores al mes en curso) del periodo cargado. */
+function metasAuto(P) {
+  const o = {}; if (!P || !P.filas) return o;
+  prepararSeries(P);
+  const hoy = new Date(), act = hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0');
+  const idx = (P.meses || []).map((m, i) => m < act ? i : -1).filter(i => i >= 0);
+  const prom = k => { const v = idx.map(i => (P.filas[k] || [])[i]).filter(x => x != null && x !== '' && !isNaN(x)); return v.length ? v.reduce((a, b) => a + +b, 0) / v.length : null; };
+  IND_DEF.forEach(d => { if (!d[3]) return; const v = prom(d[3]); o[d[0]] = v == null ? null : d[4] === '%' ? Math.round(v * 1000) / 1000 : Math.round(v * 10) / 10; });
+  IND_EXTRA_PLANTILLA.forEach(x => { const v = prom(x[0]); o[x[0]] = v == null ? null : Math.round(v); });
+  return o;
 }
-function guardarMetas(o) { try { localStorage.setItem('mtto_metas_v3', JSON.stringify(o)); } catch (e) {} }
+function metasInd() { return (IND && IND.metasAuto) || {}; }
 function fmtInd(v, u) {
   if (v == null || v === '' || isNaN(v)) return '—';
   return u === '%' ? (100 * v).toFixed(1).replace('.', ',') + ' %' : u === 'd' ? fmtN(Math.round(v)) + ' d' : u === 'min' ? fmtN(Math.round(v)) + ' min'
     : u === 'h' ? fmtN(Math.round(v)) + ' h' : u === '$' ? '$ ' + fmtN(Math.round(v)) : fmtN(Math.round(v));
 }
-/** Estado frente a la meta: 'ok' · 'alerta' · 'mal' · 'info' (sin meta) · 'sd' (sin dato) */
 function estadoInd(v, meta, sentido) {
   if (v == null || isNaN(v)) return 'sd';
   if (meta == null || meta === '' || !sentido) return 'info';
@@ -669,16 +682,15 @@ const COL_EST = { ok: '#1B5E34', alerta: '#C77700', mal: '#8E1F1F', info: '#3D44
 const CHIP_EST = { ok: 'c-at', alerta: 'c-ex', mal: 'c-ne', info: 'c-gr', sd: 'c-gr' };
 const TXT_EST = { ok: 'En meta', alerta: 'Cerca', mal: 'Fuera de meta', info: 'Seguimiento', sd: 'Sin dato' };
 /** Series que dependen de las metas (se calculan en el navegador): % de técnicos que alcanzan la meta de N1.1 cada mes (uso interno) */
-function prepararSeries(P, metas) {
-  if (!P || !P.tecMes) return P;
-  const m = metas['N1.1'] == null ? 0.9 : metas['N1.1'];
-  P.filas.tecMeta = P.tecMes.map(o => { const ks = Object.keys(o || {}).filter(k => k !== 'SIN ASIGNAR' && o[k][0]);
-    return ks.length ? Math.round(10000 * ks.filter(k => o[k][1] / o[k][0] >= m).length / ks.length) / 10000 : null; });
+function prepararSeries(P) {
+  if (!P || !P.filas) return P;
+  const f = P.filas, hp = (prog, horas) => (f[prog] || []).map((p, i) => { const h = (f[horas] || [])[i]; return h ? Math.round(10000 * 0.5 * (p || 0) / h) / 10000 : null; });
+  f.hpE = hp('progE', 'horasE'); f.hpA = hp('progA', 'horasA');      // horas programadas = tareas × 30 min
   return P;
 }
 /** Calcula todos los indicadores del periodo y su serie mensual a partir de la respuesta de g_indicadores. */
 function valoresInd(D, metas) {
-  const C = D.cumplimiento, F = D.fallas, P = prepararSeries(D.plantilla || { meses: [], filas: {} }, metas);
+  const C = D.cumplimiento, F = D.fallas, P = prepararSeries(D.plantilla || { meses: [], filas: {} });
   const fr = (a, b) => b ? a / b : null;
   const serie = k => (P.filas[k] || []);
   const cr = ['C1', 'C2'].reduce((a, k) => { const x = C.porClase[k] || {}; a.p += x.prog || 0; a.h += (x.AT || 0) + (x.EX || 0); return a; }, { p: 0, h: 0 });
@@ -714,41 +726,33 @@ function sparkInd(I, ancho) {
     <polyline points="${pts}" fill="none" stroke="#1D4E89" stroke-width="2"/>
     ${s.map((v, i) => v == null ? '' : `<circle cx="${xs(i).toFixed(1)}" cy="${ys(v).toFixed(1)}" r="3" fill="${COL_EST[estadoInd(v, I.meta, I.sentido)]}"><title>${etq(m[i])}: ${fmtInd(v, I.u)}</title></circle>`).join('')}</svg>`;
 }
-function textoMeta(I) { return I.meta == null || I.meta === '' ? 'sin meta (seguimiento)' : (I.sentido === 'min' ? 'máx. ' : 'mín. ') + fmtInd(I.meta, I.u) + (I.id === 'N2.12' ? '/mes' : ''); }
+function textoMeta(I) { return I.meta == null || I.meta === '' ? 'sin datos para la meta' : 'meta ' + (I.sentido === 'min' ? '≤ ' : '≥ ') + fmtInd(I.meta, I.u) + ' (promedio)'; }
 /** Tablero N1 con despliegue de N2, para la pantalla de indicadores */
 function tableroInd(V) {
   const n1 = IND_DEF.filter(d => !d[1]).map(d => V[d[0]]);
   return `<div class="card pad col" style="gap:12px"><div class="row" style="justify-content:space-between;flex-wrap:wrap">
       <b style="font-size:18px">Tablero de indicadores</b>
-      <span class="muted">Primer nivel: resultado del área · toca una tarjeta para ver sus indicadores de segundo nivel · <button class="btn g s" type="button" id="imetas">Editar metas</button></span></div>
+      <span class="muted">Primer nivel: resultado del área · toca una tarjeta para ver sus indicadores de segundo nivel · meta = promedio de los meses cerrados · los conteos se muestran como promedio mensual · <button class="btn g s" type="button" id="imetas">Metas y fórmulas</button></span></div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">${n1.map(I => `
       <button type="button" class="kpi n1" data-n1="${I.id}" aria-expanded="${IND.abierto === I.id}" style="text-align:left;cursor:pointer;border-width:${IND.abierto === I.id ? 2 : 1}px;border-color:${IND.abierto === I.id ? 'var(--primary)' : 'var(--line)'}">
         <span><b class="code" style="font-size:12px;color:var(--primary)">${I.id}</b> · ${esc(I.nombre)}</span>
         <b style="color:${COL_EST[I.estado]}">${fmtInd(I.v, I.u)}</b>
         <span class="row" style="justify-content:space-between;gap:6px"><span class="chip ${CHIP_EST[I.estado]}">${TXT_EST[I.estado]}</span><span class="muted" style="font-size:11px">${textoMeta(I)}</span></span>
-        ${sparkInd(I, 180)}</button>`).join('')}</div>
+        ${sparkInd(I, 180)}<span class="muted" style="font-size:11px;line-height:1.35">${esc(formulaInd(I.id))}</span></button>`).join('')}</div>
     ${IND.abierto ? (() => { const hijos = IND_DEF.filter(d => d[1] === IND.abierto).map(d => V[d[0]]);
-      return `<div class="card scroll"><table><thead><tr><th>Segundo nivel de ${IND.abierto}</th><th>Periodo</th><th>Meta</th><th>Estado</th><th>Últimos 6 meses</th></tr></thead><tbody>
-        ${hijos.map(I => `<tr><td><b class="code" style="color:var(--primary)">${I.id}</b> ${esc(I.nombre)}</td><td><b style="color:${COL_EST[I.estado]}">${fmtInd(I.v, I.u)}</b></td>
-          <td class="muted">${textoMeta(I)}</td><td><span class="chip ${CHIP_EST[I.estado]}">${TXT_EST[I.estado]}</span></td><td>${I.id === 'N2.18' ? '<span class="muted">Llega con el módulo de inventario</span>' : sparkInd(I, 170)}</td></tr>`).join('')}</tbody></table></div>`; })() : ''}
-    ${!V['N1.6'].serie ? '<span class="muted">N1.6 se calcula cuando el módulo de compras esté configurado (CONFIG › ID_LIBRO_COMPRAS) y se defina CONFIG › PRESUPUESTO_MENSUAL.</span>' : ''}</div>`;
+      return `<div class="card scroll"><table><thead><tr><th>Segundo nivel de ${IND.abierto}</th><th>Fórmula</th><th>Periodo</th><th>Meta</th><th>Estado</th><th>Últimos 6 meses</th></tr></thead><tbody>
+        ${hijos.map(I => `<tr><td><b class="code" style="color:var(--primary)">${I.id}</b> ${esc(I.nombre)}</td><td class="muted" style="font-size:12px;max-width:320px">${esc(formulaInd(I.id))}</td><td><b style="color:${COL_EST[I.estado]}">${fmtInd(I.v, I.u)}</b></td>
+          <td class="muted">${textoMeta(I)}</td><td><span class="chip ${CHIP_EST[I.estado]}">${TXT_EST[I.estado]}</span></td><td>${sparkInd(I, 170)}</td></tr>`).join('')}</tbody></table></div>`; })() : ''}</div>`;
 }
-function modalMetas(alGuardar) {
+function modalMetas() {
   const M = metasInd(), m = document.createElement('div'); m.className = 'modal';
-  const conMeta = IND_DEF.filter(d => d[0] !== 'N2.16');
-  m.innerHTML = `<div role="dialog" aria-modal="true" aria-label="Metas de indicadores"><b style="font-size:19px">Metas de los indicadores</b>
-    <span class="muted">Porcentajes en %. Vacío = indicador de seguimiento, sin semáforo. Se guardan en este navegador y se usan en el tablero, el informe y la plantilla.</span>
-    <div class="scroll" style="max-height:55vh"><table><tbody>${conMeta.map(d => `<tr><td style="${d[1] ? 'padding-left:26px' : 'font-weight:700'}"><span class="code">${d[0]}</span> ${esc(d[2])}</td>
-      <td class="muted">${d[6] === 'min' ? 'máx.' : d[6] === 'max' ? 'mín.' : ''}</td>
-      <td style="width:130px"><input class="in" type="number" step="any" data-meta="${d[0]}" value="${M[d[0]] == null || M[d[0]] === '' ? '' : d[4] === '%' ? +(M[d[0]] * 100).toFixed(2) : M[d[0]]}" aria-label="Meta ${d[0]}"></td><td class="muted">${d[4] === '%' ? '%' : UNI_TXT[d[4]]}</td></tr>`).join('')}</tbody></table></div>
-    <div class="row" style="justify-content:space-between;gap:8px"><button class="btn g" type="button" id="mres">Restaurar valores acordados</button>
-      <span class="row" style="gap:8px"><button class="btn g" type="button" id="mcan">Cancelar</button><button class="btn" type="button" id="mok">Guardar</button></span></div></div>`;
+  m.innerHTML = `<div role="dialog" aria-modal="true" aria-label="Metas y fórmulas"><b style="font-size:19px">Metas y fórmulas de los indicadores</b>
+    <span class="muted">La meta de cada indicador es el promedio de sus resultados en los meses cerrados del año. Se recalcula cada vez que se calcula el periodo, para ir ajustándola.</span>
+    <div class="scroll" style="max-height:60vh"><table><thead><tr><th>Indicador</th><th>Fórmula</th><th>Meta</th></tr></thead><tbody>${IND_DEF.map(d => `<tr><td style="${d[1] ? 'padding-left:22px' : 'font-weight:700'}"><span class="code">${d[0]}</span> ${esc(d[2])}</td>
+      <td class="muted" style="font-size:12px">${esc(d[9])}</td><td style="white-space:nowrap">${M[d[0]] == null ? '—' : (d[6] === 'min' ? '≤ ' : '≥ ') + fmtInd(M[d[0]], d[4])}</td></tr>`).join('')}</tbody></table></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn" type="button" id="mcan">Cerrar</button></div></div>`;
   document.body.appendChild(m);
   m.querySelector('#mcan').onclick = () => m.remove();
-  m.querySelector('#mres').onclick = () => { try { localStorage.removeItem('mtto_metas_v3'); } catch (e) {} m.remove(); alGuardar && alGuardar(); };
-  m.querySelector('#mok').onclick = () => { const o = {};
-    m.querySelectorAll('[data-meta]').forEach(i => { const d = indDef(i.dataset.meta), v = i.value.trim(); o[d[0]] = v === '' ? null : d[4] === '%' ? +v / 100 : +v; });
-    guardarMetas(o); m.remove(); alGuardar && alGuardar(); };
 }
 async function vInd() {
   if (!IND.hasta) { const h = new Date(); IND.hasta = h.toISOString().slice(0, 10); IND.desde = new Date(h.getFullYear(), h.getMonth() - 2, 1).toISOString().slice(0, 10); }
@@ -783,7 +787,9 @@ async function calcInd() {
   const box = document.getElementById('ires');
   if (!IND.data) { box.innerHTML = '<div class="spin" aria-hidden="true"></div><p class="muted" style="text-align:center">Calculando indicadores…</p>';
     try { IND.data = await api('g_indicadores', { desde: IND.desde, hasta: IND.hasta, alcance: IND.alcance }); } catch (e) { box.innerHTML = ''; return fallo(e); } }
-  const D = IND.data, T = D.cumplimiento.total, F = D.fallas, V = valoresInd(D, metasInd());
+  const D = IND.data, T = D.cumplimiento.total, F = D.fallas;
+  IND.metasAuto = metasAuto(D.plantilla);
+  const V = valoresInd(D, metasInd());
   const pct = (a, b) => b ? Math.round(100 * a / b) : 0;
   const cerradas = T.prog - T.AB;
   const maxQ = Math.max(1, ...D.cumplimiento.porMes.map(q => q.prog));
@@ -854,7 +860,7 @@ async function calcInd() {
         <td>${t.avance == null ? '<span class="muted">—</span>' : `<span class="chip ${t.avance >= 90 ? 'c-at' : t.avance >= 75 ? 'c-ex' : 'c-ne'}">${t.avance} %</span> <span class="muted">de ${t.asignadas}</span>`}</td></tr>`).join('')}</tbody></table></div>
     <span class="muted">Cumplimiento por técnico según la asignación actual de cada equipo. Una tarea cuenta como hecha si su código (N.° + equipo + quincena + año) existe en REGISTROS o en la Hoja 1 anterior.</span></div>`;
   box.querySelectorAll('[data-n1]').forEach(b => b.onclick = () => { IND.abierto = IND.abierto === b.dataset.n1 ? '' : b.dataset.n1; calcInd(); });
-  document.getElementById('imetas').onclick = e => { e.stopPropagation(); modalMetas(calcInd); };
+  document.getElementById('imetas').onclick = e => { e.stopPropagation(); modalMetas(); };
 }
 
 /* ---------- Compras (solicitudes, ofertas y formalización) ---------- */
@@ -1189,7 +1195,7 @@ function modalInforme() {
   m.querySelector('#gok').onclick = async () => {
     const v = id => m.querySelector('#' + id).value;
     const metas = metasInd(), p100 = k => metas[k] == null ? 0 : Math.round(metas[k] * 100);
-    Object.assign(metas, { cumpl: p100('N1.1'), crit: p100('N2.3'), oport: p100('N2.2'), pc: p100('N2.11'), mttr: metas['N2.9'] == null ? 9999 : metas['N2.9'], backlog: metas['N2.4'] == null ? 9999 : metas['N2.4'] });
+    Object.assign(metas, { cumpl: p100('N1.1'), crit: p100('N2.2'), oport: p100('N2.1'), pc: 80, mttr: metas['N2.9'] == null ? 9999 : metas['N2.9'], backlog: metas['N2.3'] == null ? 9999 : metas['N2.3'] });
     const w = window.open('', '_blank');
     if (!w) return toast('Permite las ventanas emergentes de esta página para ver el informe');
     w.document.write('<p style="font-family:sans-serif;padding:24px">Calculando indicadores… (puede tardar hasta 30 s)</p>');
@@ -1276,7 +1282,7 @@ function htmlInforme(D, M, conclus, decis) {
 .portada h1{font-size:26px;margin:4px 0}.portada .sub{color:#C9CED6;font-size:13px}
 .mag{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:16px 0}.mag div{background:#F3F5F8;border-radius:10px;padding:12px}.mag b{display:block;font-size:24px;color:#1D4E89}.mag span{font-size:11px;color:#5B6470}
 h2{font-size:18px;margin:26px 0 10px;padding-bottom:6px;border-bottom:3px solid #16191D}
-.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.kpis5{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}.kpis5 .kpi{border:1px solid #DCE0E5;border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:3px}.kpis5 .kpi span{font-size:10px;text-transform:none;letter-spacing:0;font-weight:700;color:#1D4E89}.kpis5 .kpi b{font-size:22px}.kpis5 .kpi small{font-size:10px;color:#5B6470}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.kpis5{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.kpis5 .kpi{border:1px solid #DCE0E5;border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:3px}.kpis5 .kpi span{font-size:10px;text-transform:none;letter-spacing:0;font-weight:700;color:#1D4E89}.kpis5 .kpi b{font-size:22px}.kpis5 .kpi small{font-size:10px;color:#5B6470}
 .t2 .n1r td{background:#EEF4FB;border-top:2px solid #1D4E89}.t2 td{vertical-align:middle}.mesesI{font-size:10px;color:#5B6470;margin-top:6px;line-height:1.5}.kpi{border:1px solid #DCE0E5;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;align-items:flex-start}
 .kpi span{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#5B6470}.kpi b{font-size:26px}.kpi small{color:#5B6470;font-size:11px}
 .cajas{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.caja{border-radius:10px;padding:12px 14px}.caja ul{margin:6px 0 0;padding-left:18px}.caja li{margin:3px 0}
@@ -1305,31 +1311,33 @@ table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid #E4E7EB;
 <h2>Resumen ejecutivo · indicadores de primer nivel</h2>
 <div class="kpis5">${IND_DEF.filter(d => !d[1]).map(d => { const I = V[d[0]];
   return `<div class="kpi"><span>${I.id} · ${e(I.nombre)}</span>${I.u === '%' && I.v != null && I.meta != null && I.sentido === 'max' ? gGauge(Math.round(100 * I.v), Math.round(100 * I.meta), COL_EST[I.estado]) : `<b style="color:${COL_EST[I.estado]}">${fmtInd(I.v, I.u)}</b>`}
-    <small>${textoMeta(I)} · <strong style="color:${COL_EST[I.estado]}">${TXT_EST[I.estado]}</strong></small>${sparkInd(I, 170)}</div>`; }).join('')}</div>
+    <small>${textoMeta(I)} · <strong style="color:${COL_EST[I.estado]}">${TXT_EST[I.estado]}</strong></small>${sparkInd(I, 170)}<small style="font-size:9px">${e(formulaInd(I.id))}</small></div>`; }).join('')}</div>
 <div class="cajas"><div class="caja" style="background:#EEF4FB"><b>Conclusiones</b>${lineas(conclus).length ? '<ul>' + lineas(conclus).map(x => '<li>' + e(x) + '</li>').join('') + '</ul>' : '<p style="color:#5B6470">—</p>'}</div>
   <div class="caja" style="background:#FDF1E4"><b>Decisiones y recursos solicitados</b>${lineas(decis).length ? '<ul>' + lineas(decis).map(x => '<li>' + e(x) + '</li>').join('') + '</ul>' : '<p style="color:#5B6470">—</p>'}</div></div>
 
 <h2>Tablero de segundo nivel</h2>
-<table class="t2"><tr><th>Indicador</th><th>Periodo</th><th>Meta</th><th>Estado</th><th>Tendencia (6 meses)</th></tr>
+<table class="t2"><tr><th>Indicador</th><th>Fórmula de cálculo</th><th>Periodo</th><th>Meta (promedio de meses cerrados)</th><th>Estado</th><th>Tendencia (6 meses)</th></tr>
 ${IND_DEF.filter(d => !d[1]).map(n => { const I = V[n[0]];
-  return `<tr class="n1r"><td><b>${I.id} · ${e(I.nombre)}</b></td><td><b>${fmtInd(I.v, I.u)}</b></td><td>${textoMeta(I)}</td><td><b style="color:${COL_EST[I.estado]}">${TXT_EST[I.estado]}</b></td><td>${sparkInd(I, 140)}</td></tr>`
+  return `<tr class="n1r"><td><b>${I.id} · ${e(I.nombre)}</b></td><td style="font-size:9px">${e(formulaInd(I.id))}</td><td><b>${fmtInd(I.v, I.u)}</b></td><td>${textoMeta(I)}</td><td><b style="color:${COL_EST[I.estado]}">${TXT_EST[I.estado]}</b></td><td>${sparkInd(I, 140)}</td></tr>`
     + IND_DEF.filter(d => d[1] === n[0]).map(d => { const J = V[d[0]];
-      return `<tr><td style="padding-left:18px">${J.id} · ${e(J.nombre)}</td><td>${fmtInd(J.v, J.u)}</td><td>${textoMeta(J)}</td><td style="color:${COL_EST[J.estado]}">${TXT_EST[J.estado]}</td><td>${J.id === 'N2.18' ? 'Llega con el módulo de inventario' : sparkInd(J, 140)}</td></tr>`; }).join(''); }).join('')}</table>
+      return `<tr><td style="padding-left:18px">${J.id} · ${e(J.nombre)}</td><td style="font-size:9px">${e(formulaInd(J.id))}</td><td>${fmtInd(J.v, J.u)}</td><td>${textoMeta(J)}</td><td style="color:${COL_EST[J.estado]}">${TXT_EST[J.estado]}</td><td>${sparkInd(J, 140)}</td></tr>`; }).join(''); }).join('')}</table>
 
-<h2>N1.1 · Cumplimiento del plan preventivo</h2>
-${ficha('N1.1|Cumplimiento del plan preventivo', cumpl + ' %', sem(cumpl, M.cumpl), gLinea(porMes, 'pc', '#1D4E89', M.cumpl),
-  'Qué proporción de las tareas preventivas programadas se ejecutó.', 'Tareas ejecutadas ÷ tareas programadas en el mes. Las quincenales cuentan una vez por quincena; las mensuales, una vez por mes (en cualquiera de sus dos quincenas).',
+<h2>N1.1 · Cumplimiento del plan preventivo en equipos</h2>
+${ficha('N1.1|Cumplimiento del plan preventivo en equipos', cumpl + ' %', sem(cumpl, M.cumpl), gLinea(porMes, 'pc', '#1D4E89', M.cumpl),
+  'Qué proporción de las tareas preventivas programadas se ejecutó.', formulaInd('N1.1') + '. Las quincenales cuentan una vez por quincena; las mensuales, una vez por mes. Meta: ' + textoMeta(V['N1.1']) + '.',
   'Plan de mantenimiento (PLAN) cruzado con ' + fmtN(Mg.ventanasEvaluadas) + ' tareas programadas y el código de cada registro.', 'Es la base de la confiabilidad: cada tarea no hecha es un riesgo de falla, de parada de línea y de no conformidad en auditorías sanitarias y de clientes.')}
-${ficha('N2.1 · N2.4|No ejecutadas y remanente por subsanar', fmtN(D.backlog), sem(D.backlog, M.backlog, true), gBarras(porMes.map(q => ({ label: q.label, NE: q.NE })), [{ k: 'NE', color: '#8E1F1F' }]) + '<div class="ley"><span><i style="background:#8E1F1F"></i>Tareas no ejecutadas por mes</span></div>' + mesesInd('N2.1') + mesesInd('N2.4'),
-  'Trabajo atrasado acumulado.', 'Tareas vencidas de quincenas anteriores aún pendientes (hoy) y no ejecutadas por mes.', 'Programación de PLAN frente a registros.',
-  'Si el remanente crece de forma sostenida, el equipo está subdimensionado o la programación no es realista: es una alerta temprana de recursos.')}
-
-${ficha('N2.2|Oportunidad', oport + ' %', sem(oport, M.oport), gLinea(porMes, 'op', '#1B5E34', M.oport),
-  'Qué parte del plan se ejecutó dentro de su quincena.', 'Tareas a tiempo (AT) ÷ programadas. Las ejecutadas tarde cuentan como subsanadas (EX).', 'Registros de la app con su código de quincena. En el histórico anterior a la app toda ejecución se toma como a tiempo.',
+${ficha('N2.1|Oportunidad', oport + ' %', sem(oport, M.oport), gLinea(porMes, 'op', '#1B5E34', M.oport),
+  'Qué parte del plan se ejecutó dentro de su quincena.', formulaInd('N2.1') + '. Las ejecutadas tarde cuentan como subsanadas (EX).', 'Registros de la app con su código de quincena. En el histórico anterior a la app toda ejecución se toma como a tiempo.',
   'Una tarea atrasada deja al equipo expuesto durante el atraso; la oportunidad mide la disciplina de la programación.')}
-${ficha('N2.3|Cumplimiento en equipos críticos (C1/C2)', critP + ' %', sem(critP, M.crit), gHBarras(['C1', 'C2', 'C3', 'C4'].filter(k => C.porClase[k]).map(k => ({ l: k + ' · ' + C.porClase[k].prog + ' tareas', v: pct(C.porClase[k].AT + C.porClase[k].EX, C.porClase[k].prog), c: k <= 'C2' ? '#8E1F1F' : '#1D4E89' })), '#1D4E89', ' %'),
-  'Cumplimiento del plan solo en los equipos de mayor criticidad.', 'Igual que el anterior, filtrado a los equipos clasificados C1 y C2 (metodología UNE-EN 16646).', 'Evaluación de criticidad de cada equipo + plan + registros.',
+${ficha('N2.2|Cumplimiento en equipos críticos (C1/C2)', critP + ' %', sem(critP, M.crit), gHBarras(['C1', 'C2', 'C3', 'C4'].filter(k => C.porClase[k]).map(k => ({ l: k + ' · ' + C.porClase[k].prog + ' tareas', v: pct(C.porClase[k].AT + C.porClase[k].EX, C.porClase[k].prog), c: k <= 'C2' ? '#8E1F1F' : '#1D4E89' })), '#1D4E89', ' %'),
+  'Cumplimiento del plan solo en los equipos de mayor criticidad.', formulaInd('N2.2') + ' (criticidad según UNE-EN 16646).', 'Evaluación de criticidad de cada equipo + plan + registros.',
   'Calderas, chiller, pasterizador u homogenizador fuera de servicio detienen la producción completa: aquí el cumplimiento debe ser el más alto.')}
+${ficha('N2.3|Remanente al cierre del mes', fmtN(D.backlog), sem(D.backlog, M.backlog, true), gBarras(porMes.map(q => ({ label: q.label, NE: q.NE })), [{ k: 'NE', color: '#8E1F1F' }]) + '<div class="ley"><span><i style="background:#8E1F1F"></i>Tareas no ejecutadas por mes</span></div>' + mesesInd('N2.3'),
+  'Trabajo atrasado acumulado.', formulaInd('N2.3') + '. Los meses sin cierre guardado se reconstruyen con los registros históricos.', 'Programación de PLAN frente a registros.',
+  'Si el remanente crece de forma sostenida, el equipo está subdimensionado o la programación no es realista: es una alerta temprana de recursos.')}
+${ficha('N2.4 · N2.8|Horas preventivas programadas frente a horas reportadas', fmtInd(V['N2.4'].v, '%'), COL_EST[V['N2.4'].estado], mesesInd('N2.4') + mesesInd('N2.8'),
+  'Si el tiempo que reporta el personal corresponde al trabajo preventivo planeado.', 'N2.4 (equipos) = ' + formulaInd('N2.4') + '. N2.8 (áreas) = ' + formulaInd('N2.8') + '. Cada tarea preventiva se estima en 30 minutos.', 'Plan de mantenimiento (tareas programadas) y tiempo reportado en cada registro.',
+  'Por debajo de 100 % el personal reporta más horas de las que exige el plan (correctivos u otras labores); muy por encima, reporta menos tiempo del necesario y conviene revisar la calidad del registro.')}
 ${(() => {
   const personal = G.res.tecnicos, regPor = {}; D.tecnicos.forEach(t => regPor[t.tecnico] = t);
   const filas = personal.map(t => { const x = C.porTecnico[t.nombre], r = regPor[t.nombre] || { prev: 0, corr: 0, total: 0 };
@@ -1353,49 +1361,35 @@ ${(() => {
 
 <h2>N1.2 · Correctivos en equipos</h2>
 ${ficha('N1.2|Correctivos en equipos frente a preventivos programados', fmtInd(V['N1.2'].v, '%'), COL_EST[V['N1.2'].estado], gBarras(rM.map(x => ({ label: x.label, corr: x.corrE })), [{ k: 'corr', color: '#C0392B' }]) + '<div class="ley"><span><i style="background:#C0392B"></i>Correctivos en equipos por mes</span></div>' + mesesInd('N1.2'),
-  'Cuántas fallas de equipos se presentan por cada tarea preventiva programada en equipos.', 'Correctivos en equipos (códigos E) ÷ tareas preventivas programadas en equipos, mes a mes (' + fmtN(F.correctivosEquipos) + ' correctivos en equipos en el periodo). Las áreas se miden aparte en N1.3. Meta: ' + textoMeta(V['N1.2']) + '.', fmtN(Mg.registrosPeriodo) + ' registros del periodo (sistema nuevo, Hoja 1 y formulario).',
+  'Cuántas fallas de equipos se presentan por cada tarea preventiva programada en equipos.', formulaInd('N1.2') + ' (' + fmtN(F.correctivosEquipos) + ' correctivos en equipos en el periodo). Las áreas se miden aparte en N1.3. Meta: ' + textoMeta(V['N1.2']) + '.', fmtN(Mg.registrosPeriodo) + ' registros del periodo (sistema nuevo, Hoja 1 y formulario).',
   'Es el resultado que el mantenimiento preventivo busca reducir: menos correctivos significa menos paradas no planeadas, menos desperdicio y menos horas extra.')}
-${ficha('N2.5|Equipos con más fallas (Pareto)', (F.paretoEquipos || []).length ? e(F.paretoEquipos[0].codigo) : '—', '#8E1F1F', gHBarras((F.paretoEquipos || []).slice(0, 10).map(p => ({ l: p.codigo + ' ' + p.nombre, v: p.n })), '#C0392B'),
-  'En qué equipos se concentran las fallas.', 'Correctivos por equipo (códigos E), de mayor a menor (top 10). Total en equipos: ' + fmtN(F.correctivosEquipos) + '. En equipos críticos C1/C2 hubo ' + fmtInd(V['N2.5'].v, 'n') + ' correctivos en el periodo (N2.5).', 'Registros correctivos del periodo por código de equipo.',
-  'Pocos equipos suelen concentrar la mayoría de fallas: ahí se justifican reparaciones mayores, repotenciación, reemplazo o refuerzo del plan.')}
-${ficha('N2.6|Reincidencia de fallas', fmtN(D.reincidencia.equipos) + ' equipos', D.reincidencia.equipos ? '#C77700' : '#1B5E34', gHBarras(D.reincidencia.lista.map(p => ({ l: p.codigo + ' ' + p.nombre, v: p.veces })), '#C77700', ' rep.'),
-  'Si las reparaciones resuelven el problema de fondo.', 'Equipos con un correctivo a 30 días o menos del anterior.', 'Fechas de los correctivos por equipo.',
+${ficha('N2.5|Fallas repetidas en equipos', fmtInd(V['N2.5'].v, 'n'), D.reincidencia.equipos ? '#C77700' : '#1B5E34', gHBarras(D.reincidencia.lista.map(p => ({ l: p.codigo + ' ' + p.nombre, v: p.veces })), '#C77700', ' rep.') + mesesInd('N2.5'),
+  'Si las reparaciones resuelven el problema de fondo.', formulaInd('N2.5') + '. La gráfica muestra los equipos con más repeticiones.', 'Fechas de los correctivos por equipo.',
   'Una falla que se repite indica reparación provisional o causa no atendida: cuesta doble en horas, repuestos y producción.')}
+${ficha('Anexo|Equipos con más fallas (Pareto)', (F.paretoEquipos || []).length ? e(F.paretoEquipos[0].codigo) : '—', '#8E1F1F', gHBarras((F.paretoEquipos || []).slice(0, 10).map(p => ({ l: p.codigo + ' ' + p.nombre, v: p.n })), '#C0392B'),
+  'En qué equipos se concentran las fallas.', 'Correctivos por equipo (códigos E), de mayor a menor (top 10). Total en equipos: ' + fmtN(F.correctivosEquipos) + '.', 'Registros correctivos del periodo por código de equipo.',
+  'Pocos equipos suelen concentrar la mayoría de fallas: ahí se justifican reparaciones mayores, repotenciación, reemplazo o refuerzo del plan.')}
 
 <h2>N1.3 · Correctivos en áreas</h2>
-${ficha('N1.3 · N2.7 · N2.8|Correctivos en áreas y cumplimiento del plan en áreas', fmtInd(V['N1.3'].v, '%'), COL_EST[V['N1.3'].estado], gHBarras((F.paretoAreas || []).slice(0, 10).map(p => ({ l: p.codigo + ' ' + p.nombre, v: p.n })), '#C77700') + mesesInd('N1.3') + mesesInd('N2.7') + mesesInd('N2.8'),
-  'Qué áreas locativas demandan más arreglos (infraestructura, instalaciones, cuartos fríos, bodegas).', 'N1.3 = correctivos en áreas (códigos A y M) ÷ tareas preventivas programadas en áreas. N2.7 = cumplimiento del plan preventivo en áreas (' + fmtInd(V['N2.7'].v, '%') + '). N2.8 = intervenciones correctivas en áreas (' + fmtN(F.correctivosAreas) + ' en el periodo). La gráfica muestra las 10 áreas con más correctivos.', 'Registros correctivos del periodo por código de área.',
+${ficha('N1.3 · N2.6 · N2.7|Correctivos en áreas y cumplimiento del plan en áreas', fmtInd(V['N1.3'].v, '%'), COL_EST[V['N1.3'].estado], gHBarras((F.paretoAreas || []).slice(0, 10).map(p => ({ l: p.codigo + ' ' + p.nombre, v: p.n })), '#C77700') + mesesInd('N1.3') + mesesInd('N2.6') + mesesInd('N2.7'),
+  'Qué áreas locativas demandan más arreglos (infraestructura, instalaciones, cuartos fríos, bodegas).', 'N1.3 = ' + formulaInd('N1.3') + '. N2.6 = ' + formulaInd('N2.6') + ' (' + fmtInd(V['N2.6'].v, '%') + '). N2.7 = ' + formulaInd('N2.7') + ' (' + fmtN(F.correctivosAreas) + ' en el periodo). La gráfica muestra las 10 áreas con más correctivos.', 'Registros correctivos del periodo por código de área.',
   'Orienta las inversiones en infraestructura y adecuaciones locativas, separadas de las de maquinaria.')}
 
 <h2>N1.4 · Confiabilidad de los equipos (MTBF)</h2>
 ${ficha('N1.4|Intervalo medio entre fallas (MTBF calendario)', D.mtbf.global == null ? '—' : D.mtbf.global + ' días', COL_EST[V['N1.4'].estado], gHBarras(D.mtbf.equipos.slice(0, 8).map(p => ({ l: p.codigo + ' ' + p.nombre + ' (' + p.n + ' fallas)', v: p.dias })), '#C77700', ' d') + mesesInd('N1.4'),
-  'Cada cuánto falla un equipo.', 'Promedio de días entre correctivos consecutivos de un mismo equipo (equipos con 2 o más fallas). Se muestran los de intervalo más corto.', 'Fechas de los correctivos. Mide días calendario; con el monitoreo de funcionamiento real se medirá en horas de operación.',
+  'Cada cuánto falla un equipo.', formulaInd('N1.4') + '. Incluye los correctivos de los 12 meses anteriores; se muestran los equipos de intervalo más corto.', 'Fechas de los correctivos. Mide días calendario; con el monitoreo de funcionamiento real se medirá en horas de operación.',
   'Intervalos cortos señalan equipos que fallan con frecuencia: candidatos a análisis de causa raíz.')}
 ${ficha('N2.9|Tiempo medio de reparación (MTTR)', F.mttr == null ? '—' : F.mttr + ' min', F.mttr == null ? '#5B6470' : sem(F.mttr, M.mttr, true), gHBarras(F.pareto.filter(p => p.mttr != null).sort((a, b) => b.mttr - a.mttr).slice(0, 8).map(p => ({ l: p.codigo + ' ' + p.nombre, v: p.mttr })), '#C77700', ' min'),
-  'Cuánto tarda en promedio una reparación.', 'Promedio del tiempo registrado en los correctivos.', 'Tiempo reportado por el técnico. En el histórico se registraban rangos («<30 minutos»), por lo que el valor es aproximado; desde la app es exacto.',
+  'Cuánto tarda en promedio una reparación.', formulaInd('N2.9') + '.', 'Tiempo reportado por el técnico. En el histórico se registraban rangos («<30 minutos»), por lo que el valor es aproximado; desde la app es exacto.',
   'Cada minuto de reparación de un equipo de línea es producción detenida; reducir el MTTR (repuestos disponibles, procedimientos claros) aumenta la capacidad productiva.')}
 ${ficha('N2.10|Equipos que quedaron no operativos', fmtN(F.noOperativos.length), F.noOperativos.length ? '#8E1F1F' : '#1B5E34', F.noOperativos.length ? `<table><tr><th>Equipo</th><th>Fecha</th><th>Situación</th></tr>${F.noOperativos.slice(0, 8).map(x => `<tr><td>${e(x.codigo)} ${e(x.nombre)}</td><td>${e(x.fecha)}</td><td>${e(x.desc)}</td></tr>`).join('')}</table>` : '<span style="color:#5B6470">Ninguno según el último registro de cada equipo.</span>',
-  'Qué equipos siguen fuera de servicio.', 'Equipos cuyo último registro indica «no queda en condiciones de operar».', 'Campo «¿Queda operativo?» de cada registro.',
+  'Qué equipos siguen fuera de servicio.', formulaInd('N2.10') + '.', 'Campo «¿Queda operativo?» de cada registro.',
   'Equipos fuera de servicio reducen capacidad o exigen reprogramar producción; requieren seguimiento y, a veces, decisión de compra.')}
 
-
-<h2>N1.5 · Uso de la capacidad técnica</h2>
-${ficha('N1.5 · N2.13 · N2.14|Uso de la capacidad técnica y horas-hombre', fmtInd(V['N1.5'].v, '%'), COL_EST[V['N1.5'].estado], gBarras(rM.map(x => ({ label: x.label, hp: x.hp, hc: x.hc })), [{ k: 'hp', color: '#1D4E89' }, { k: 'hc', color: '#C0392B' }]) + '<div class="ley"><span><i style="background:#1D4E89"></i>Horas preventivas</span><span><i style="background:#C0392B"></i>Horas correctivas</span></div>' + gHBarras(horasTec, '#5B6470', ' h') + mesesInd('N1.5') + mesesInd('N2.13') + mesesInd('N2.14'),
-  'Qué parte del tiempo disponible del personal técnico queda registrada como trabajo de mantenimiento, y en qué se invierte.', 'N1.5 = horas registradas ÷ (técnicos con equipos asignados × 42 h/semana × días del mes ÷ 7). Meta ' + textoMeta(V['N1.5']) + '. N2.13 y N2.14 = horas registradas en equipos (' + fmtInd(V['N2.13'].v, 'h') + '/mes) y en áreas (' + fmtInd(V['N2.14'].v, 'h') + '/mes).', 'Tiempo reportado en cada registro (aproximado en el histórico).',
-  'Muestra la capacidad real del equipo y cuánto tiempo se pierde en fallas que podrían prevenirse.')}
-${ficha('N2.11 · N2.12|Horas preventivas sobre el total (equipos y áreas)', fmtInd(V['N2.11'].v, '%'), COL_EST[V['N2.11'].estado], `<div style="display:flex;gap:18px;align-items:center">${gDona([{ v: F.preventivos, c: '#1D4E89' }, { v: F.correctivos, c: '#C0392B' }])}<div>Por eventos: <b>${pcEv} %</b> preventivo<br>Por horas: <b>${pcHr} %</b> preventivo<br><span style="color:#5B6470">${fmtN(F.horasPrev)} h preventivas · ${fmtN(F.horasCorr)} h correctivas</span></div></div>`,
-  'Cuánto del trabajo es planeado frente a «apagar incendios».', 'Horas preventivas ÷ horas totales, por separado: N2.11 en equipos (' + fmtInd(V['N2.11'].v, '%') + ') y N2.12 en áreas (' + fmtInd(V['N2.12'].v, '%') + '). La dona muestra el total por número de registros.', 'Tipo y tiempo de cada registro.',
-  'Indicador de madurez del mantenimiento. La referencia usual de la industria es que al menos el 80 % del trabajo sea planeado; por debajo, los costos y las paradas se disparan.')}
-${ficha('N2.15|Servicios de contratistas', fmtN(D.contratistas.servicios) + ' (' + D.contratistas.pct + ' %)', '#5B6470', gHBarras(D.contratistas.top.map(x => ({ l: x.nombre, v: x.n })), '#5B6470'),
-  'Cuánto del trabajo depende de terceros.', 'Registros marcados como ejecutados por contratista, sobre el total del periodo.', 'Campo «quién ejecuta» de cada registro. Soportes documentales cargados: ' + fmtN(D.contratistas.conSoporte) + '.',
-  'Ayuda a decidir qué servicios internalizar o formalizar con contrato, y asegura que cada servicio tenga su soporte para auditorías.')}
-
-
-
-<h2>N1.6 · Compras y presupuesto de mantenimiento</h2>
-${D.compras ? ficha('N1.6 · N2.16|Compras autorizadas y ejecución del presupuesto', V['N1.6'].v == null ? '$ ' + fmtN(D.compras.total) : fmtInd(V['N1.6'].v, '%'), COL_EST[V['N1.6'].estado],
-  gHBarras(Object.keys(D.compras.porCategoria).sort().map(k => ({ l: ({ 1: 'Mantenimiento correctivo', 2: 'Plan preventivo', 3: 'Proyectos', 4: 'Correctivos locativos', 5: 'Otros' })[k] || k, v: D.compras.porCategoria[k] })), '#1D4E89') + mesesInd('N2.16') + mesesInd('N2.17'),
-  'Cuánto se autorizó en compras de mantenimiento y qué parte del presupuesto representa.', 'N1.6 = valor autorizado ÷ (presupuesto mensual × meses). N2.16 = valor autorizado (oferta con VoBo) por mes y categoría. N2.17 = días promedio entre la solicitud y la recepción.',
+<h2>Anexo · Compras de mantenimiento</h2>
+${D.compras ? ficha('Anexo|Compras autorizadas en el periodo', '$ ' + fmtN(D.compras.total), '#1D4E89',
+  gHBarras(Object.keys(D.compras.porCategoria).sort().map(k => ({ l: ({ 1: 'Mantenimiento correctivo', 2: 'Plan preventivo', 3: 'Proyectos', 4: 'Correctivos locativos', 5: 'Otros' })[k] || k, v: D.compras.porCategoria[k] })), '#1D4E89') + 
+  'Cuánto se autorizó en compras de mantenimiento y en qué categorías.', 'Suma del valor de las ofertas con VoBo de gerencia en el periodo, por categoría.',
   'Módulo de compras y aprobaciones (solicitudes, ofertas y VoBo de gerencia).' + (D.compras.presupuestoMensual ? ' Presupuesto mensual: $ ' + fmtN(D.compras.presupuestoMensual) + '.' : ' Aún no hay presupuesto mensual definido: N1.6 queda sin calcular.'),
   'Conecta el mantenimiento con el costo: permite ver si el gasto va de la mano con el cumplimiento del plan y la reducción de fallas, y si las compras llegan a tiempo.') : `<div class="ficha" style="color:#5B6470">N1.6 · Compras y presupuesto: se calcula cuando el módulo de compras esté en marcha y se defina el presupuesto mensual. N2.18 · Inventario: llega con el módulo de inventario.</div>`}
 
@@ -1414,7 +1408,7 @@ ${D.compras ? ficha('N1.6 · N2.16|Compras autorizadas y ejecución del presupue
 <div class="ficha" style="font-size:11px;line-height:1.5"><ul style="margin:0;padding-left:18px">
 <li>Fuentes: registros del sistema de mantenimiento (app con QR), Hoja 1 y formulario anteriores, plan de mantenimiento, asignación de equipos y evaluación de criticidad.</li>
 <li>Una tarea preventiva cuenta como ejecutada si existe un registro con su código (N.° de actividad + equipo + quincena + año). Los registros duplicados cuentan una sola vez.</li>
-<li>Equipos (códigos E) y áreas (códigos A y M) se miden por separado: N1.2 y N1.3 comparan los correctivos de cada uno con sus propias tareas preventivas programadas, y las horas se reportan aparte (N2.11 a N2.14).</li>
+<li>Equipos (códigos E) y áreas (códigos A y M) se miden por separado: N1.2 y N1.3 comparan los correctivos de cada uno con sus propias tareas preventivas programadas. La meta de cada indicador es el promedio de sus resultados en los meses cerrados del año y se recalcula cada mes. Las horas preventivas programadas se estiman en 30 minutos por tarea.</li>
 <li>Correctivo = registro cuyo tipo dice «correctivo» (incluye «correctivo locativo»); «locativo» a secas se cuenta como trabajo preventivo de áreas. MTBF y fallas repetidas consideran también los correctivos de los 12 meses anteriores al periodo, para que la primera falla de cada equipo tenga su intervalo.</li>
 <li>Qué se considera programado: desde que la matriz de programación (PLAN) tiene cargada una quincena${(C.quincenasConMatriz || []).length ? ' (' + e(C.quincenasConMatriz[0]) + ' en adelante)' : ''}, se evalúa solo lo programado en ella, igual que el avance que ve cada técnico; en las quincenas anteriores, las quincenales cuentan dos veces al mes y las mensuales una vez (en cualquiera de sus dos quincenas).</li>
 <li>Se evalúan solo equipos activos y no se cuentan los meses anteriores a su instalación.</li>
@@ -1429,15 +1423,15 @@ ${D.compras ? ficha('N1.6 · N2.16|Compras autorizadas y ejecución del presupue
 /* ---------- Plantilla de registro por área ---------- */
 // Criterios de la plantilla del área, ordenados por nivel: cada N1 seguido de sus N2 (solo los que tienen serie mensual)
 function critPlantilla(P) {
-  const M = metasInd(), out = [];
+  const M = metasAuto(P), out = [];
   // Meses reconstruidos con históricos (sin cierre mensual guardado): se indica en el nombre del criterio
   const rec = k => { const r = P && P.reconstruido && P.reconstruido[k === 'capacidad' ? 'tecAsig' : k]; if (!r) return '';
     const ms = P.meses.filter((x, i) => r[i]); if (!ms.length) return '';
     const et = x => MESN[+x.split('-')[1] - 1].toLowerCase(); return ' [' + et(ms[0]) + (ms.length > 1 ? '–' + et(ms[ms.length - 1]) : '') + ' reconstruido con históricos]'; };
   IND_DEF.filter(d => !d[1]).forEach(n1 => [n1].concat(IND_DEF.filter(d => d[1] === n1[0])).filter(d => d[3]).forEach(d =>
-    out.push([d[3], d[0] + ' · ' + d[2] + '' + rec(d[3]), UNI_TXT[d[4]],
-      M[d[0]] == null ? '' : M[d[0]], d[6] === 'min' ? 'Menos es mejor' : 'Más es mejor', d[7]])));
-  return out.concat(IND_EXTRA_PLANTILLA);
+    out.push([d[3], d[0] + ' · ' + d[2] + rec(d[3]), UNI_TXT[d[4]],
+      M[d[0]] == null ? '' : M[d[0]], d[6] === 'min' ? 'Menos es mejor' : 'Más es mejor', d[7], d[9]])));
+  return out.concat(IND_EXTRA_PLANTILLA.map(x => [x[0], x[1], x[2], M[x[0]] == null ? '' : M[x[0]], x[3], x[4], x[5]]));
 }
 // Plantilla «Registro por área Dejamu» v2.1.2 incluida en la página: la descarga sale lista sin subir archivos
 const PLANTILLA_AREA_V = 'v2.1.2';
@@ -1519,12 +1513,27 @@ async function llenarPlantilla(file, P, anio, responsable) {
   const pReg = hojaPath('Registro'); let s = await zip.file(pReg).async('string');
   s = setc(s, 'C4', 'Mantenimiento'); s = setc(s, 'G4', anio); if (responsable) s = setc(s, 'J4', responsable);
   const colMes = ['H', 'J', 'L', 'N', 'P', 'R', 'T', 'V', 'X', 'Z', 'AB', 'AD'];
-  prepararSeries(P, metasInd());
+  prepararSeries(P);
   const CRIT = critPlantilla(P);
   s = ampliarFilas(s, 8 + CRIT.length - 1);
-  CRIT.forEach(([k, nombre, uni, meta, mejor, total], i) => {
+  // Columna AI «Fórmula de cálculo» junto a cada criterio
+  const putc = (s, ref, val, estilo) => {
+    if (new RegExp('<c r="' + ref + '"[ />]').test(s)) return setc(s, ref, val);
+    const r = ref.replace(/[A-Z]+/, ''), m = new RegExp('<row r="' + r + '"[^>]*>[\\s\\S]*?</row>').exec(s);
+    if (!m) return s;
+    const celda = `<c r="${ref}" s="${estilo}" t="inlineStr"><is><t>${xmlEsc(val)}</t></is></c>`, fin = m.index + m[0].length - 6;
+    return s.slice(0, fin) + celda + s.slice(fin);
+  };
+  const estilo = ref => { const m = new RegExp('<c r="' + ref + '"[^>]*? s="(\\d+)"').exec(s); return m ? m[1] : '0'; };
+  const eHead = estilo('AH6'), eTxt = estilo('C8');
+  s = putc(s, 'AI6', 'Fórmula de cálculo', eHead); s = putc(s, 'AI7', '', eHead);
+  if (!/<mergeCell ref="AI6:AI7"/.test(s)) s = s.replace(/<mergeCells count="(\d+)">/, (a, n) => `<mergeCells count="${+n + 1}"><mergeCell ref="AI6:AI7"/>`);
+  if (!/<col min="35"/.test(s)) s = s.replace('</cols>', '<col min="35" max="35" width="90" customWidth="1"/></cols>');
+  s = s.replace(/<dimension ref="([A-Z]+\d+):AH(\d+)"\/>/, '<dimension ref="$1:AI$2"/>');
+  CRIT.forEach(([k, nombre, uni, meta, mejor, total, formula], i) => {
     const r = 8 + i;
     s = setc(s, 'C' + r, nombre); s = setc(s, 'D' + r, uni); s = setc(s, 'E' + r, meta); s = setc(s, 'F' + r, mejor); s = setc(s, 'G' + r, total);
+    s = putc(s, 'AI' + r, formula || '', eTxt);
     colMes.forEach((col, mi) => {
       const idx = P.meses.indexOf(anio + '-' + String(mi + 1).padStart(2, '0'));
       s = setc(s, col + r, idx >= 0 && P.filas[k] ? P.filas[k][idx] : null);
